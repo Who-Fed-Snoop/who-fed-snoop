@@ -2,11 +2,11 @@
 
 > **Purpose:** Comprehensive engineering, security, UX, and business audit of the `who-fed-snoop` codebase as-is (`v0.5.1+6`), paired with a validated roadmap to ship daily **Keni & Ashley dogfood upgrades** first and then productize **Who Fed Snoop?** for a free **v1.0** public release across **Android, native iOS, and Web (`whofedsnoop.com`)** while preserving its **2-Second Rule**, **Neo-Brutalist Snoop Mascot identity**, and **near-\$0/month cloud cost guardrails**.
 >
-> **Validated Roadmap Order (2026-12-12):** **Track 1: Keni & Ashley Dogfood Sprints 1–3** → **Track 2: Free v1.0 Public Launch (`Phase 0` → `Phase 2` → `Phase 3`)** → **Track 3: Post-Launch Monetization & Expansion (`Phase 4` / `v1.1+`)**.
+> **Validated Roadmap Order (2026-12-12):** **Track 1: Keni & Ashley Dogfood Sprints 0–3** → **Track 2: Free v1.0 Public Launch (`Phase 0` → `Phase 2` → `Phase 3`)** → **Track 3: Post-Launch Monetization & Expansion (`Phase 4` / `v1.1+`)**.
 >
 > **Companion Docs:**
 > - [Original Project Vision, Product & Business Plan](./PROJECT_VISION_AND_PLAN.md)
-> - [UI Design Direction & Architectural Decisions](./DESIGN_DIRECTION_AND_DECISIONS.md)
+> - [UI Design Direction & Architectural Decisions](./DESIGN_DIRECTION_AND_DECISIONS.md) *(synced to `v0.5.1+6` + `Sprint 0` visual spec)*
 > - [Dogfood Feedback & Bug Log (`FB-###`)](./FEEDBACK_LOG.md)
 
 ---
@@ -16,8 +16,8 @@
 Every recommendation in this roadmap is anchored to the non-negotiable decisions established in [`PROJECT_VISION_AND_PLAN.md`](./PROJECT_VISION_AND_PLAN.md) and [`DESIGN_DIRECTION_AND_DECISIONS.md`](./DESIGN_DIRECTION_AND_DECISIONS.md):
 
 1. **"Personal & Family First, Commercial-Ready Second":** Keni, Ashley, and Snoop's live household (`household_snoop_01`) must continue working with zero disruption while isolating new public installs into their own households. *(Note: No physical NFC kibble-bin stickers have been programmed or used yet, so we do **not** need backwards compatibility for legacy `https://whofedsnoop.com/tap/{householdId}` NFC tags.)*
-2. **"Snoop as Mascot" Brand Identity:** Keep **Who Fed Snoop?** as the memorable, character-led brand name on `whofedsnoop.com` and the app stores. Snoop remains the procedural `CustomPaint` mascot face of the app, while each household personalizes their own pet's name, optional traits/weight, and member names inside **Pack HQ**.
-3. **Preserve Procedural `CustomPaint` & Responsive Neo-Brutalist UI:** Retain centralized `AppTheme` comic tokens, zero-asset vector rendering ([`lib/ui/core/snoop_mascot.dart`](../lib/ui/core/snoop_mascot.dart), [`snoop_cartoon_painter.dart`](../lib/ui/core/snoop_cartoon_painter.dart), [`comic_speech_bubble.dart`](../lib/ui/core/comic_speech_bubble.dart)), finite `AnimatedSwitcher` / `AnimatedContainer` transitions (ensuring `WidgetTester.pumpAndSettle()` stays deterministic in CI), native-scale `ComicSpeechBubble` outside `FittedBox`, `isCompactHeight` (`< 680`), and `Wrap`-first `360px` layouts.
+2. **"Snoop as Mascot" Brand Identity:** Keep **Who Fed Snoop?** as the memorable, character-led brand name on `whofedsnoop.com` and the app stores. Snoop remains the brand mascot face of the app, while each household personalizes their own pet's name, pet archetype (`Phase 0`), optional traits/weight, and member names inside **Pack HQ**.
+3. **Preserve Elevated Neo-Brutalist Comic-Storybook UI:** Retain centralized `AppTheme` / semantic Light & Warm-Charcoal Dark `ThemeExtension<SnoopPalette>` tokens ([`lib/ui/core/app_theme.dart`](../lib/ui/core/app_theme.dart)), bundled offline-safe `Fredoka` + `Plus Jakarta Sans` typography, lightweight transparent die-cut comic sticker WebP/PNG art (warm-cream outline + tinted halo for Dark Mode contrast, evolving from the `v0.5.1` vector `CustomPaint` in [`snoop_mascot.dart`](../lib/ui/core/snoop_mascot.dart) and [`snoop_cartoon_painter.dart`](../lib/ui/core/snoop_cartoon_painter.dart)), `ComicPressable` 3D button physics + `HapticFeedback`, finite `pumpAndSettle()`-safe transitions, native-scale `ComicSpeechBubble` ([`comic_speech_bubble.dart`](../lib/ui/core/comic_speech_bubble.dart)) outside `FittedBox`, `isCompactHeight` (`< 680`), `Wrap`-first `360px` layouts, and a centered `~520px` Web column.
 4. **Zero-Subscription, Lightweight Side-Income Model (Post-Launch `v1.1+`):** Launch **v1.0** completely free to validate adoption, then turn on the three-pronged zero-subscription monetization model in **Phase 4**:
    - **100% Free Core App + "Buy Snoop a Treat" Tip Jar (\$1 – \$5)**
    - **One-Time "Pro Household" Lifetime Unlock (\$2.99 – \$4.99 once per household, flips `isPro = true`)**
@@ -94,12 +94,20 @@ The remaining open gaps across the codebase are tracked below:
 | **Device-local timezone skew** | [`meal_window.dart`](../lib/domain/models/meal_window.dart) (`ActiveMealWindow.forTime`) | Uses `now.toLocal()` on each phone instead of an explicit household IANA timezone (`household.timezone`). A traveling partner in a different timezone sees shifted window cutoffs and can log under the wrong `windowDate` / `windowId` (`Phase 3`). |
 | **Boilerplate Web PWA & social metadata** | [`web/index.html`](../web/index.html), [`web/manifest.json`](../web/manifest.json) | Still uses `"who_fed_snoop"`, `"A new Flutter project."`, and `#0175C2` instead of brand metadata, `#FAF8F5` cream theme colors, and OpenGraph preview cards for `/join/{CODE}` and `/s/{TOKEN}` iMessage/SMS shares (`Phase 3`). |
 
-### 3.5 Quality Gates, Monetization Wiring & Documentation Drift
+### 3.5 Visual Craft, In-App Dark Mode, Typography & Brand Art
+| Gap | Codebase Location | Impact & Detail |
+| :--- | :--- | :--- |
+| **Light-only hardcoded `AppTheme` vs. `FB-002` Dark widget** | [`app_theme.dart`](../lib/ui/core/app_theme.dart), UI widgets | Android Home Widget already supports Warm Charcoal Dark Mode (`values-night/colors.xml`), whereas the Flutter app itself is Light-only with static color constants. Needs semantic `ThemeExtension<SnoopPalette>` (Light + Warm Charcoal Dark + persisted `System / Light / Dark` Pack HQ toggle) (`Dogfood Sprint 0`). |
+| **Bare OS system typography** | [`pubspec.yaml`](../pubspec.yaml), [`app_theme.dart`](../lib/ui/core/app_theme.dart) | Uses default Roboto / SF Pro everywhere instead of expressive comic-storybook display + crisp body fonts. Needs bundled offline-safe `Fredoka` + `Plus Jakarta Sans` in `assets/fonts/` (`Dogfood Sprint 0`). |
+| **Placeholder launcher icons/splash & 2-state black-dog `CustomPaint`** | [`web/`](../web/), [`android/app/src/main/res/`](../android/app/src/main/res/), [`snoop_mascot.dart`](../lib/ui/core/snoop_mascot.dart) | Uses boilerplate Flutter launcher/favicon assets and a 2-state jet-black vector drawing (`#1E1B18`) that lacks rich mood variety and loses silhouette contrast on `#1C1917` Dark Mode surfaces. Needs 6-mood die-cut Snoop sticker art (warm-cream vinyl outline + tinted halo), real App Icon & Splash (`Dogfood Sprint 0`), plus matching Comic Pet Archetypes in `Phase 0`. |
+| **Zero haptics, press physics, celebrations, rotating quotes, or branded loader** | [`feeder_view.dart`](../lib/ui/features/feeder/views/feeder_view.dart), [`hero_status_and_feed_card.dart`](../lib/ui/features/feeder/widgets/hero_status_and_feed_card.dart) | Buttons lack tactile 3D press-down physics and `HapticFeedback`, logs have no finite celebration pop, Snoop only rotates two static quotes, and initial loading shows a bare `CircularProgressIndicator` (`Dogfood Sprint 0`). |
+| **Main-screen clutter (`SnoopTraitBadges` / `SNOOP-CAM`) & full-width Web stretch** | [`feeder_view.dart`](../lib/ui/features/feeder/views/feeder_view.dart), [`onboarding_sheet.dart`](../lib/ui/features/onboarding/views/onboarding_sheet.dart) | Decorative `SnoopTraitBadges` pushes the Hero CTA down on small phones, `SNOOP-CAM` occupies the main feed even with real widgets, and Web stretches full-width on wide monitors. Move secondary cards to Pack HQ, add a compact meal-dots strip inside the Hero Card, and center Desktop/Web in a `~520px` column (`Dogfood Sprint 0`). |
+
+### 3.6 Quality Gates & Monetization Wiring
 | Gap | Codebase Location | Impact & Detail |
 | :--- | :--- | :--- |
 | **Inactive GitHub Actions workflow & 0 backend tests** | [`scripts/github-ci-workflow.yml`](../scripts/github-ci-workflow.yml), `test/` | CI YAML sits in `scripts/` instead of `.github/workflows/ci.yml`, so GitHub Actions does not execute it. Zero Firebase Emulator tests exist for `firestore.rules`, `FirestoreHouseholdRepository`, or `functions/` *(pulled up to `Dogfood Sprint 1`)*. |
-| **`isPro` & monetization unwired** | [`household.dart`](../lib/domain/models/household.dart), [`firestore.rules`](../firestore.rules) | `isPro` exists on `Household` and is write-protected in `firestore.rules`, while Tip Jar, `$3.99` Lifetime Pro IAP, and Snoop Tap Tag checkout are deferred until post-launch `Phase 4`. |
-| **Minor doc-vs-code drift** | [`DESIGN_DIRECTION_AND_DECISIONS.md`](./DESIGN_DIRECTION_AND_DECISIONS.md) | Design doc cites `dailyTreatLimit` default `5` and preset calories `8c/65c/110c/40c`, whereas code uses default `4` and `15c/85c/120c/45c` (test filename drift resolved by `FB-005` into [`test/ui/treat_jar_card_test.dart`](../test/ui/treat_jar_card_test.dart) and [`test/ui/household_settings_sheet_test.dart`](../test/ui/household_settings_sheet_test.dart)). Sync in `Phase 3`. |
+| **`isPro` & monetization unwired** | [`household.dart`](../lib/domain/models/household.dart), [`firestore.rules`](../firestore.rules) | `isPro` exists on `Household` and is write-protected in `firestore.rules`, while Tip Jar, `$3.99` Lifetime Pro IAP, and Snoop Tap Tag checkout are deferred until post-launch `Phase 4`. *(Note: [`DESIGN_DIRECTION_AND_DECISIONS.md`](./DESIGN_DIRECTION_AND_DECISIONS.md) is synced to `v0.5.1+6` + `Sprint 0`.)* |
 
 ---
 
@@ -107,22 +115,47 @@ The remaining open gaps across the codebase are tracked below:
 
 ```mermaid
 flowchart LR
+    DS0["Dogfood Sprint 0: Design System, Dark Mode, Typography & Snoop Art Pack"]
     DS1["Dogfood Sprint 1: Live Android FCM Push, Undo, Offline Sync & CI/Emulator Tests"]
     DS2["Dogfood Sprint 2: Release Signing, App Links & Unified /t/tagToken NFC + In-App Writer"]
     DS3["Dogfood Sprint 3: Local-First Smart Missed-Meal Reminders"]
-    P0["Phase 0: Multi-Tenancy, Security Lockdown, Sitter Passes & Account Backup"]
+    P0["Phase 0: Multi-Tenancy, Security Lockdown, Sitter Passes, Account Backup & Pet Archetypes"]
     P2["Phase 2: Native iOS Parity (WidgetKit, CoreNFC, AASA) & Web Push"]
     P3["Phase 3: Timezones, App Check, Polish & Free v1.0 Public Launch"]
     P4["Phase 4 (v1.1+): Lifetime Pro ($3.99), Tip Jar, Tap Tag, Multi-Pet/Meds, Watch/Voice & FB-004"]
 
-    DS1 --> DS2 --> DS3 --> P0 --> P2 --> P3 --> P4
+    DS0 --> DS1 --> DS2 --> DS3 --> P0 --> P2 --> P3 --> P4
 ```
 
 ---
 
 ### Track 1: Keni & Ashley Dogfood Sprints (`household_snoop_01` — Execute First)
 
-> **Dogfood Fast-Lane (`docs/FEEDBACK_LOG.md`):** Ongoing bugs and papercuts from Keni & Ashley's daily use continue to flow through [`docs/FEEDBACK_LOG.md`](./FEEDBACK_LOG.md) (`FB-###`) alongside these three focused sprints. (`FB-001`, `FB-002`, `FB-003`, `FB-005`, and `FB-006` are all Shipped & Verified.)
+> **Dogfood Fast-Lane (`docs/FEEDBACK_LOG.md`):** Ongoing bugs and papercuts from Keni & Ashley's daily use continue to flow through [`docs/FEEDBACK_LOG.md`](./FEEDBACK_LOG.md) (`FB-###`) alongside these four focused sprints. (`FB-001`, `FB-002`, `FB-003`, `FB-005`, and `FB-006` are all Shipped & Verified.)
+
+#### Dogfood Sprint 0 — Design System, Warm Charcoal Dark Mode, Typography & Snoop Die-Cut Art Pack
+**Goal:** Establish the elevated Neo-Brutalist Comic-Storybook visual system, Warm Charcoal Dark Mode, bundled typography, tactile micro-interactions, decluttered 2-Second layout, and Snoop die-cut sticker art + launcher branding FIRST so every subsequent sprint (`Sprints 1–3`, `Phase 0`, `Phase 2`) builds directly on the final look & feel with zero rework.
+
+1. **Semantic `ThemeExtension<SnoopPalette>` & Warm Charcoal Dark Mode:**
+   - Refactor hardcoded static `AppTheme` colors in [`lib/ui/core/app_theme.dart`](../lib/ui/core/app_theme.dart) into `SnoopPalette.light` (Warm Cream `#FAF8F5`) and `SnoopPalette.dark` (`#161412` canvas / `#26221F` cards / `#0C0A09` offset shadows + subtle dark Amber/Emerald hero tints matching `FB-002`'s [`values-night/colors.xml`](../android/app/src/main/res/values-night/colors.xml)).
+   - Default `MaterialApp` to `ThemeMode.system` and add a persisted **`System / Light / Dark`** theme selector in Pack HQ.
+2. **Bundled Offline-Safe Typography (`Fredoka` + `Plus Jakarta Sans`):**
+   - Bundle **`Fredoka`** (display, headlines, hero CTA, meal badges, Pack HQ headers) and **`Plus Jakarta Sans`** (body, timestamps, Belly Log, settings) in `assets/fonts/` via [`pubspec.yaml`](../pubspec.yaml) for `0ms` offline load and deterministic widget tests.
+3. **Tactile Physics, Haptics, Finite Celebrations & Branded Loader *(No Sound)*:**
+   - Add `ComicPressable` 3D button press-down physics (button translates down + hard shadow collapses) paired with `HapticFeedback` on 1-tap feed, quick treats, undo, and toggles.
+   - Add a finite `pumpAndSettle()`-safe celebration (quick comic sparkle/paw burst + mascot bounce) on meal/treat logs, rotating contextual Snoop speech-bubble quotes (meal window, time of day / late-night continuation, Chonk Alert, bonus meal, Undo), and a branded Neo-Brutalist Snoop loading card replacing `CircularProgressIndicator`.
+4. **Decluttered 2-Second Main Screen & Centered `~520px` Web Column:**
+   - Place [`HeroStatusAndFeedCard`](../lib/ui/features/feeder/widgets/hero_status_and_feed_card.dart) directly at the top of [`FeederView`](../lib/ui/features/feeder/views/feeder_view.dart) with a compact **today's meal-dots strip** (`🥣 Breakfast ✅ • 🍖 Dinner ⏳`).
+   - Move `SnoopTraitBadges` and [`HomeWidgetPreviewCard`](../lib/ui/features/feeder/widgets/home_widget_preview_card.dart) (`SNOOP-CAM`) out of the main scroll feed and into **Pack HQ** ([`OnboardingSheet`](../lib/ui/features/onboarding/views/onboarding_sheet.dart)).
+   - Center wide Desktop/Web/Tablet viewports (`> 560px`) in a `~520px` max-width storybook column.
+5. **Die-Cut Snoop Comic Art Pack + Real App Icon & Splash:**
+   - Produce lightweight transparent WebP/PNG **Die-Cut Comic Sticker** illustrations (crisp warm-cream vinyl outer outline + tinted Amber/Emerald comic halo so jet-black Snoop pops cleanly on both Light and Dark themes and doubles directly as physical vinyl Snoop Tap Tag art) across **6 Snoop moods**: *Dramatic Starving*, *Food-Coma Happy*, *Chonk Alert*, *Late-Night Sleepy*, *NFC Boop*, and *Pack HQ Wave*.
+   - Ship matching Snoop **App Launcher Icons** (Android adaptive + Web `favicon.png` / PWA icons + future iOS), **Branded Splash Screen**, and circular **Snoop Tap Tag** sticker artwork.
+
+**Sprint 0 Exit Criteria:**
+- App renders crisply in both Light Cream and Warm Charcoal Dark Mode (`System / Light / Dark`), displays bundled `Fredoka` + `Plus Jakarta Sans` typography, shows Snoop's die-cut mood art + meal-dots Hero Card above the fold on `360×800` and centered `~520px` on Web, passes `./scripts/verify.sh` (`pumpAndSettle()` deterministic with zero `RenderFlex` overflows), and launches with real Snoop app icon & splash screen.
+
+---
 
 #### Dogfood Sprint 1 — Live Android FCM Push, Undo Retraction, Background Widget Sync, Offline Pantry Sync & CI/Emulator Gates
 **Goal:** Give Keni & Ashley real `<2s` Android push notifications, safe Undo retraction, instant background Home Widget refresh, offline meal writes, and automated Emulator/CI safety nets on every rule and function change.
@@ -205,10 +238,10 @@ flowchart LR
 3. **Scoped, Revocable Dog Sitter Passes (`/s/{sitterToken}`):**
    - Separate `sitterToken` (random 12-char URL-safe token with optional `expiresAt` and 1-tap **"Rotate / Revoke Pass"** button in Pack HQ) from the permanent `joinCode`.
    - Restrict sitters in `firestore.rules` so they can log meals/treats (including scanning the household's `/t/{tagToken}` sticker) and undo *their own* logs within 10 minutes, view pet care/portion notes, and **cannot** delete household history or modify schedules.
-4. **Decouple Snoop Brand Mascot from Pet-Specific Copy:**
-   - Keep Snoop as the procedural `CustomPaint` mascot, while adding optional `petSubtitle` / `weightLbs` fields on `Household`:
-     - When tracking Snoop (`household_snoop_01`), show the classic `'90 lb Black Labradoodle'` badges and `'90 LB'` tag.
-     - For other pets (e.g., *Bella*), show `${petName.toUpperCase()}` on the golden collar tag, weight-neutral comic starving quotes (*'"I have literally never been fed in my entire life! Need Breakfast!"'*), dynamic member badges from `household.members`, and move the `SNOOP-CAM` widget preview card into Pack HQ / Settings.
+4. **Decouple Snoop Brand Mascot from Pet-Specific Copy + Comic Pet Archetypes:**
+   - Keep **Who Fed Snoop?** / Snoop as the brand mascot, while adding optional `petSubtitle`, `weightLbs`, and `petAvatar` fields on `Household`:
+     - Add a **Comic Pet Archetype Picker** (*Doodle [Snoop default]*, *Retriever / Lab*, *Corgi / Shiba*, *Frenchie / Pug*, *Cat*) in the same `#1C1917` die-cut comic sticker style (Hungry & Fed pairs) so other households can pick an avatar closer to their own pet.
+     - When tracking Snoop (`household_snoop_01`), show the classic `'90 lb Black Labradoodle'` traits and `'90 LB'` collar tag; for other pets (e.g., *Bella*), show `${petName.toUpperCase()}` on the golden collar tag, weight-neutral comic quotes, and dynamic member chips from `household.members` *(note: moving `SnoopTraitBadges` & `SNOOP-CAM` to Pack HQ is already done in `Dogfood Sprint 0`)*.
 5. **Optional Account Linking ("Back Up My Pack") & Account Deletion *(Pulled Up from `Phase 1`)*:**
    - Keep zero-friction Anonymous Auth on Day 1, and add optional **"Back Up My Pack"** (`Sign in with Google` live immediately on Android & Web; `Sign in with Apple` capability wired when `ios/` target lands in `Phase 2`) in Pack HQ using `linkWithCredential` so reinstalling or switching phones restores all households.
    - Add **"Leave Pack / Delete My Account & Data"** flow required for Apple App Store (Guideline 5.1.1(v)) and Google Play approval.
@@ -225,7 +258,7 @@ flowchart LR
 1. **Generate & Configure `ios/` Native Target:**
    - Run `flutter create --platforms=ios .`, configure bundle ID (`com.whofedsnoop.app`), `GoogleService-Info.plist`, `firebase_options.dart`, APNs key, Associated Domains (`applinks:whofedsnoop.com`), App Groups (`group.com.whofedsnoop.shared`), CoreNFC entitlements, and Sign in with Apple (`Phase 0` backup linking).
 2. **iOS SwiftUI WidgetKit (Home + Lock Screen + Interactive Button) & Reminder Action:**
-   - Build `WhoFedSnoopWidget` in SwiftUI matching the Warm Amber / Vibrant Emerald comic aesthetic across `systemSmall`, `systemMedium`, and Lock Screen `accessoryRectangular` families.
+   - Build `WhoFedSnoopWidget` in SwiftUI matching `Dogfood Sprint 0`'s Light Cream + Warm Charcoal Dark comic palette and die-cut sticker art style across `systemSmall`, `systemMedium`, and Lock Screen `accessoryRectangular` families.
    - Use iOS 17+ `Button(intent: LogMealIntent())` so iPhone users can log meals in 1 tap directly from their Home Screen or StandBy display.
    - Wire iOS Notification Service Extension / background FCM refresh for WidgetKit + iOS `UNNotificationAction` for the Sprint 3 lock-screen `[I Fed {petName}]` reminder button.
 3. **iOS Universal Links & CoreNFC `/t/{tagToken}` Parity:**
@@ -245,19 +278,18 @@ flowchart LR
 1. **Household-Anchored IANA Timezone (`timezone` package):**
    - Store `timezone` (e.g., `'America/Los_Angeles'`) on `Household` at creation time (editable in [`household_settings_sheet.dart`](../lib/ui/features/settings/views/household_settings_sheet.dart)).
    - Compute `ActiveMealWindow.forTime` and `logicalDateFor` in the household's timezone rather than device-local time so traveling partners never drift out of sync.
-2. **Release CI Jobs & Doc Sync:**
+2. **Release CI Jobs:**
    - Add Android release AAB and iOS release IPA/archive validation jobs to `.github/workflows/ci.yml`.
-   - Sync remaining minor doc-vs-code constants (`dailyTreatLimit` default `4`, preset calories `15c/85c/120c/45c`) in [`DESIGN_DIRECTION_AND_DECISIONS.md`](./DESIGN_DIRECTION_AND_DECISIONS.md).
 3. **Observability, Blaze Cost Armor & Viral Web Bandwidth Shield:**
    - Enable **Firebase App Check** (Play Integrity, App Attest, reCAPTCHA Enterprise) across Firestore and Functions.
    - Wire GCP billing alerts (`$1 / $5 / $10`) to a Pub/Sub billing kill-switch handler to guard against runaway trigger loops.
    - *(Optional Zero-Code Hybrid)* Front `whofedsnoop.com` static assets (`build/web`) with **Cloudflare CDN or Cloudflare Pages** for **\$0 unlimited static bandwidth** during viral social spikes while keeping Firebase Auth, Firestore, Functions, and FCM for dynamic state.
    - Add `firebase_crashlytics` (fatal + async errors) and privacy-light `firebase_analytics` funnel events (`household_created`, `partner_joined`, `meal_logged`, `nfc_tapped`).
-4. **Branding Assets, Legal Compliance, Accessibility & Store Submission:**
+4. **Store Assets, Legal Compliance, Accessibility & Submission:**
    - Configure R8 rules in `android/app/build.gradle.kts` alongside Sprint 2's upload keystore.
-   - Generate crisp Snoop mascot adaptive launcher icons (`flutter_launcher_icons`), splash screens (`flutter_native_splash`), and OpenGraph social share cards + brand metadata in [`web/index.html`](../web/index.html) and [`web/manifest.json`](../web/manifest.json).
+   - Create OpenGraph social share cards, brand metadata in [`web/index.html`](../web/index.html) and [`web/manifest.json`](../web/manifest.json), and App Store / Google Play store screenshots (building on `Sprint 0`'s Snoop App Icon & Splash Screen).
    - Publish lightweight `/privacy` and `/terms` pages on `whofedsnoop.com` and complete Apple Privacy Nutrition Labels & Google Play Data Safety forms.
-   - Run WCAG contrast & `Semantics` screen-reader pass on custom-painted `SnoopMascotIllustration` and interactive comic pills.
+   - Run final Light + Warm Charcoal Dark WCAG contrast & `Semantics` screen-reader pass across custom comic widgets, stickers, and interactive pills.
    - Ship **v1.0** completely free on Google Play, Apple App Store, and `whofedsnoop.com`.
 
 **Phase 3 Exit Criteria:**
@@ -304,10 +336,11 @@ flowchart LR
 
 ## 5. Master Execution Checklist
 
+- [ ] **Dogfood Sprint 0:** Migrate `AppTheme` to semantic Light + Warm Charcoal Dark `ThemeExtension<SnoopPalette>` with persisted `System / Light / Dark` toggle; bundle offline-safe `Fredoka` + `Plus Jakarta Sans`; add `ComicPressable` 3D press physics + `HapticFeedback`, finite celebrations, rotating Snoop quotes, and branded comic loader; declutter `FeederView` (Hero at top + meal-dots strip, `SnoopTraitBadges`/`SNOOP-CAM` moved to Pack HQ, `~520px` Web column); ship 6-mood die-cut Snoop comic art pack + real App Icon & Splash Screen.
 - [ ] **Dogfood Sprint 1:** Upgrade `who-fed-snoop` to Blaze (`$1/$5` budget alerts, `minInstances: 0` / `maxInstances: 5`, Artifact Registry `<= 2` image retention); wire Android `firebase_messaging` + `POST_NOTIFICATIONS` + private `households/{id}/devices/{installationId}`; fix `/tap` push deep-link bug to `/h/{id}`; add `onMealDeleted` Undo retraction + calm treat notifications; wire background FCM widget refresh, offline `WriteBatch` meal fallback, and `limit = 20` history cap; activate `.github/workflows/ci.yml` + Emulator tests for `firestore.rules` & `functions/`.
 - [ ] **Dogfood Sprint 2:** Configure permanent local Android upload keystore (`android/key.properties`); fix `.well-known` deploy in `firebase.json` + publish release SHA-256 in `assetlinks.json`; migrate widget `Feed` button to explicit local `Intent`; replace `/tap/{householdId}` with strict `/t/{tagToken}` + `/nfcTags/{tagToken}` rules and build in-app **"Program Blank NFC Sticker"** writer (`nfc_manager`).
 - [ ] **Dogfood Sprint 3:** Ship local-first Smart Missed-Meal Reminders (`flutter_local_notifications` `zonedSchedule`) cancelled automatically via background FCM push (`0` Firestore reads) with Android lock-screen `[I Fed {petName}]` action.
-- [ ] **Phase 0:** Remove `ensureDefaultHousehold` from cold start; defer `signInAnonymously()` + enable Anonymous Auto-Cleanup (`0` MAUs for Demo Mode/bots); preserve `household_snoop_01` (`isPro: true`); persist `activeHouseholdId` & `knownHouseholdIds`; lock down `firestore.rules`, `/joinCodes/{code}` (Crockford Base32), & revocable `/s/{sitterToken}` passes; decouple Snoop-specific pet copy; add optional **Back Up My Pack** (Google/Apple linking) + **Delete Account & Data**.
-- [ ] **Phase 2:** Generate & configure `ios/` target, SwiftUI WidgetKit (Home + Lock Screen + interactive `Button(intent:)`), CoreNFC `/t/{tagToken}` read/write/claim, iOS `UNNotificationAction` reminder action, `apple-app-site-association`, and Web Push (`firebase-messaging-sw.js` + VAPID).
-- [ ] **Phase 3 (Free `v1.0` Public Launch):** Wire household IANA `timezone`; add Android/iOS release CI jobs + sync `DESIGN_DIRECTION_AND_DECISIONS.md`; enable App Check, Crashlytics, Analytics, billing kill-switch (+ optional Cloudflare CDN shield), R8, launcher icons/splash/OG metadata, `/privacy` & `/terms`, WCAG a11y pass, and publish free **v1.0** on Google Play, Apple App Store, and `whofedsnoop.com`.
+- [ ] **Phase 0:** Remove `ensureDefaultHousehold` from cold start; defer `signInAnonymously()` + enable Anonymous Auto-Cleanup (`0` MAUs for Demo Mode/bots); preserve `household_snoop_01` (`isPro: true`); persist `activeHouseholdId` & `knownHouseholdIds`; lock down `firestore.rules`, `/joinCodes/{code}` (Crockford Base32), & revocable `/s/{sitterToken}` passes; decouple Snoop-specific copy + add **Comic Pet Archetype Picker** (*Doodle, Retriever, Corgi, Frenchie, Cat*); add optional **Back Up My Pack** (Google/Apple linking) + **Delete Account & Data**.
+- [ ] **Phase 2:** Generate & configure `ios/` target, SwiftUI WidgetKit (Light + Dark comic style, Home + Lock Screen + interactive `Button(intent:)`), CoreNFC `/t/{tagToken}` read/write/claim, iOS `UNNotificationAction` reminder action, `apple-app-site-association`, and Web Push (`firebase-messaging-sw.js` + VAPID).
+- [ ] **Phase 3 (Free `v1.0` Public Launch):** Wire household IANA `timezone`; add Android/iOS release CI jobs; enable App Check, Crashlytics, Analytics, billing kill-switch (+ optional Cloudflare CDN shield), R8, OpenGraph cards, `web/index.html` & `web/manifest.json` branding, store screenshots, `/privacy` & `/terms`, final Light+Dark WCAG a11y pass, and publish free **v1.0** on Google Play, Apple App Store, and `whofedsnoop.com`.
 - [ ] **Phase 4 (Post-Launch `v1.1+`):** Ship `in_app_purchase` / RevenueCat (**\$3.99** Lifetime Pro + Tip Jar) & **\$12** Snoop Tap Tag Stripe checkout (with claim-to-unlock), single-doc Multi-Pet Tabs & Daily Meds, Voice/Watch shortcuts, and opt-in Poop/Potty check-in (`[FB-004]`).
