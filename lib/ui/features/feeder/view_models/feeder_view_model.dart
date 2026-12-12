@@ -109,6 +109,9 @@ class FeederViewModel extends ChangeNotifier {
   /// Daily household treat allowance before showing a soft warning badge.
   int get dailyTreatLimit => household?.dailyTreatLimit ?? 4;
 
+  /// Current timestamp according to the injected clock.
+  DateTime get currentNow => _clock();
+
   /// Household logical date (`YYYY-MM-DD`), rolling over at the earliest morning window.
   String get currentLogicalDate => schedule.logicalDateFor(_clock());
 

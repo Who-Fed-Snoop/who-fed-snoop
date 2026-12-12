@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../data/repositories/household_repository.dart';
 import '../../../../data/repositories/household_state_policy.dart';
 import '../../../core/app_theme.dart';
+import '../../../core/snoop_art.dart';
 import '../../../core/snoop_mascot.dart';
 import '../../feeder/view_models/feeder_view_model.dart';
 
@@ -91,6 +92,7 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     final screenSize = MediaQuery.sizeOf(context);
     final isCompactHeight = screenSize.height < 680;
     final petName = widget.viewModel.household?.petName ?? 'Snoop';
@@ -110,9 +112,9 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
             maxHeight: screenSize.height * 0.88,
           ),
           child: Container(
-            decoration: AppTheme.comicCardDecoration(
-              color: AppTheme.pageBackground,
-              borderColor: AppTheme.inkDark,
+            decoration: palette.comicCardDecoration(
+              color: palette.pageBackground,
+              borderColor: palette.borderColor,
               borderRadius: 24,
               borderWidth: 3,
               shadowOffset: 5,
@@ -128,16 +130,16 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
                       SnoopMiniAvatar(
                         size: isCompactHeight ? 34 : 40,
                         isHappy: true,
+                        mood: SnoopMood.packHq,
                       ),
                       const SizedBox(width: 10),
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'Who holds this phone?',
-                          style: TextStyle(
+                          style: AppTheme.displayStyle(
                             fontSize: 20,
-                            fontWeight: FontWeight.w900,
-                            color: AppTheme.inkDark,
-                            letterSpacing: -0.3,
+                            color: palette.inkPrimary,
+                            letterSpacing: -0.2,
                           ),
                         ),
                       ),
@@ -150,7 +152,7 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
                     style: TextStyle(
                       fontSize: isCompactHeight ? 12.5 : 13.5,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.inkMuted,
+                      color: palette.inkMuted,
                       height: 1.3,
                     ),
                   ),
@@ -167,8 +169,8 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
                                     name: 'Keni',
                                   ),
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppTheme.snoopCollarGold,
-                            foregroundColor: AppTheme.inkDark,
+                            backgroundColor: palette.collarGold,
+                            foregroundColor: palette.onCollarGold,
                             tapTargetSize: MaterialTapTargetSize.padded,
                             minimumSize: const Size(48, 44),
                             padding: EdgeInsets.symmetric(
@@ -177,19 +179,19 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
                             ),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
-                              side: const BorderSide(
-                                color: AppTheme.inkDark,
+                              side: BorderSide(
+                                color: palette.strongBorderColor,
                                 width: 2.2,
                               ),
                             ),
                           ),
-                          child: const FittedBox(
+                          child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
                               '🥣 Keni',
-                              style: TextStyle(
+                              style: AppTheme.displayStyle(
                                 fontSize: 16,
-                                fontWeight: FontWeight.w900,
+                                color: palette.onCollarGold,
                               ),
                             ),
                           ),
@@ -206,8 +208,8 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
                                     name: 'Ashley',
                                   ),
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppTheme.fedPrimary,
-                            foregroundColor: Colors.white,
+                            backgroundColor: palette.fedPrimary,
+                            foregroundColor: palette.onFedPrimary,
                             tapTargetSize: MaterialTapTargetSize.padded,
                             minimumSize: const Size(48, 44),
                             padding: EdgeInsets.symmetric(
@@ -216,19 +218,19 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
                             ),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
-                              side: const BorderSide(
-                                color: AppTheme.inkDark,
+                              side: BorderSide(
+                                color: palette.strongBorderColor,
                                 width: 2.2,
                               ),
                             ),
                           ),
-                          child: const FittedBox(
+                          child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
                               '🐾 Ashley',
-                              style: TextStyle(
+                              style: AppTheme.displayStyle(
                                 fontSize: 16,
-                                fontWeight: FontWeight.w900,
+                                color: palette.onFedPrimary,
                               ),
                             ),
                           ),
@@ -237,12 +239,12 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
                     ],
                   ),
                   SizedBox(height: isCompactHeight ? 10 : 14),
-                  const Text(
+                  Text(
                     'Or someone else?',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
-                      color: AppTheme.inkMuted,
+                      color: palette.inkMuted,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -257,7 +259,10 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
                           maxLength: 50,
                           textInputAction: TextInputAction.done,
                           onSubmitted: (_) => _submitCustomName(),
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: palette.inkPrimary,
+                          ),
                           decoration: const InputDecoration(
                             hintText: 'Your name',
                             counterText: '',
@@ -274,8 +279,8 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
                         key: ScoopHolderPromptDialog.customSubmitButtonKey,
                         onPressed: _isSaving ? null : _submitCustomName,
                         style: FilledButton.styleFrom(
-                          backgroundColor: AppTheme.hungryPrimary,
-                          foregroundColor: Colors.white,
+                          backgroundColor: palette.hungryPrimary,
+                          foregroundColor: palette.onHungryPrimary,
                           tapTargetSize: MaterialTapTargetSize.padded,
                           minimumSize: const Size(64, 44),
                           padding: const EdgeInsets.symmetric(
@@ -284,15 +289,18 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
                           ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
-                            side: const BorderSide(
-                              color: AppTheme.inkDark,
+                            side: BorderSide(
+                              color: palette.strongBorderColor,
                               width: 2,
                             ),
                           ),
                         ),
                         child: Text(
                           _isSaving ? 'Saving...' : 'Save',
-                          style: const TextStyle(fontWeight: FontWeight.w900),
+                          style: AppTheme.displayStyle(
+                            fontSize: 14,
+                            color: palette.onHungryPrimary,
+                          ),
                         ),
                       ),
                     ],
@@ -302,21 +310,21 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
                     Text(
                       _validationError!,
                       key: ScoopHolderPromptDialog.errorTextKey,
-                      style: const TextStyle(
-                        color: AppTheme.hungryPrimary,
+                      style: TextStyle(
+                        color: palette.hungryPrimary,
                         fontSize: 12.5,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                   ],
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'You can switch anytime in Pack HQ.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
-                      color: AppTheme.inkMuted,
+                      color: palette.inkMuted,
                     ),
                   ),
                 ],

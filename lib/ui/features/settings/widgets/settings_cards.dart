@@ -11,10 +11,11 @@ class SettingsHeaderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: AppTheme.comicCardDecoration(
-        color: AppTheme.creamCard,
+      decoration: palette.comicCardDecoration(
+        color: palette.cardSurface,
         borderRadius: 20,
         shadowOffset: 3,
       ),
@@ -28,19 +29,18 @@ class SettingsHeaderCard extends StatelessWidget {
               children: <Widget>[
                 Text(
                   "⏰ $petName's Meal Schedule & Treats",
-                  style: const TextStyle(
-                    fontSize: 17.5,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.inkDark,
+                  style: AppTheme.displayStyle(
+                    fontSize: 18,
+                    color: palette.inkPrimary,
                   ),
                 ),
                 const SizedBox(height: 2),
-                const Text(
+                Text(
                   'Syncs instantly across the whole pack',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppTheme.inkMuted,
+                    color: palette.inkMuted,
                   ),
                 ),
               ],
@@ -71,10 +71,11 @@ class DailyTreatAllowanceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: AppTheme.comicCardDecoration(
-        color: AppTheme.creamCard,
+      decoration: palette.comicCardDecoration(
+        color: palette.cardSurface,
         borderRadius: 18,
         borderWidth: 2,
         shadowOffset: 3,
@@ -88,12 +89,11 @@ class DailyTreatAllowanceCard extends StatelessWidget {
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
-              const Text(
+              Text(
                 '🦴 Daily Treat Allowance',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w900,
-                  color: AppTheme.inkDark,
+                style: AppTheme.displayStyle(
+                  fontSize: 15,
+                  color: palette.inkPrimary,
                 ),
               ),
               Row(
@@ -111,16 +111,16 @@ class DailyTreatAllowanceCard extends StatelessWidget {
                       horizontal: 10,
                       vertical: 4,
                     ),
-                    decoration: AppTheme.comicPillDecoration(
-                      color: AppTheme.snoopCollarGold,
+                    decoration: palette.comicPillDecoration(
+                      color: palette.collarGold,
+                      borderColor: palette.strongBorderColor,
                       borderWidth: 1.6,
                     ),
                     child: Text(
                       '$dailyTreatLimit / day',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w900,
-                        color: AppTheme.inkDark,
+                      style: AppTheme.displayStyle(
+                        fontSize: 13,
+                        color: palette.onCollarGold,
                       ),
                     ),
                   ),
@@ -139,10 +139,10 @@ class DailyTreatAllowanceCard extends StatelessWidget {
             'Shows a gentle "Chonk Alert!" badge on the Treat Jar if '
             '$petName gets more than $dailyTreatLimit treats '
             'in one logical day.',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: AppTheme.inkMuted,
+              color: palette.inkMuted,
             ),
           ),
         ],
@@ -156,20 +156,24 @@ class SettingsNoticeBanner extends StatelessWidget {
   const SettingsNoticeBanner({
     super.key,
     required this.backgroundColor,
+    this.borderColor,
     required this.leading,
     required this.message,
   });
 
   final Color backgroundColor;
+  final Color? borderColor;
   final Widget leading;
   final String message;
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: AppTheme.comicCardDecoration(
+      decoration: palette.comicCardDecoration(
         color: backgroundColor,
+        borderColor: borderColor,
         borderRadius: 14,
         borderWidth: 1.8,
         shadowOffset: 2,
@@ -182,10 +186,10 @@ class SettingsNoticeBanner extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w800,
-                color: AppTheme.inkDark,
+                color: palette.inkPrimary,
                 height: 1.25,
               ),
             ),

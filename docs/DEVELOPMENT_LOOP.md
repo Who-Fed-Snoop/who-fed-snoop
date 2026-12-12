@@ -17,11 +17,11 @@ Canonical build, test, release, and deploy reference. Auto-synced with stack cha
 | **Deploy Firebase** | `firebase deploy --only firestore,hosting --project who-fed-snoop` |
 
 ## 1. Stack & Toolchain
-- **App:** Flutter (Stable), Dart `^3.5.0` (`pubspec.yaml`, `lib/main.dart`), local device persistence via `shared_preferences` (`ScoopHolderStore`)
+- **App:** Flutter (Stable), Dart `^3.5.0` (`pubspec.yaml`, `lib/main.dart`), local device persistence via `shared_preferences` (`ScoopHolderStore`, `ThemeModeStore`), Light + Warm Charcoal Dark `ThemeExtension<SnoopPalette>` (`lib/ui/core/snoop_palette.dart`), bundled `Fredoka` + `PlusJakartaSans` fonts (`assets/fonts/`), die-cut Snoop `.webp` art pack (`assets/art/snoop/`)
 - **Lint/Format:** `flutter_lints: ^5.0.0`, strict casts/inference/raw-types, `page_width: 100`, `trailing_commas: preserve` (`analysis_options.yaml`)
 - **Firebase (`who-fed-snoop`):** Anonymous Auth, Firestore (`nam5`, `firestore.rules`, `firestore.indexes.json`), Hosting (`build/web`, `firebase.json`)
 - **Functions (`functions/`):** Firebase Functions v2, Node 20, TypeScript `^5.6.0` (`cd functions && npm install && npm run build`)
-- **Targets:** Web (`web/`), Android Kotlin JVM 17 + `AppWidgetProvider` (`WidgetFirestoreSync` via `com.google.gms.google-services:4.4.2` & Firebase BOM `33.16.0` `firebase-firestore`/`firebase-auth`, `AlarmManager.setAndAllowWhileIdle` window-cutoff alarm + `RECEIVE_BOOT_COMPLETED`, `WidgetSyncService` `scheduleJson`/`useEmulator` prefs sync) + NFC/App Links (`android/`), macOS (`macos/`)
+- **Targets:** Web (`web/`), Android Kotlin JVM 17 + `AppWidgetProvider` (`WidgetFirestoreSync` via `com.google.gms.google-services:4.4.2` & Firebase BOM `33.16.0` `firebase-firestore`/`firebase-auth`, `AlarmManager.setAndAllowWhileIdle` window-cutoff alarm + `RECEIVE_BOOT_COMPLETED`, `WidgetSyncService` `scheduleJson`/`useEmulator` prefs sync, adaptive icon & Light/Dark splash drawables) + NFC/App Links (`android/`), macOS (`macos/`)
 - **CLIs:** `flutter`, `dart`, `firebase`, `gh`, `node` (v20)
 
 ## 2. Local Run & Deep Links
@@ -50,10 +50,11 @@ Targeted runs: `flutter test test/domain/`, `flutter test test/data/`, `flutter 
 | `test/ui/onboarding_scoop_holder_and_layout_test.dart` | Pack HQ Scoop Holder switching/custom/sync, `360×640`–`412×915` Pack HQ & settings overflow checks |
 | `test/ui/treat_jar_card_test.dart` | `TreatJarCard` presets, Chonk Alert, treat drawer delete, `CustomTreatSheet` validation & double-tap guard, `360×800`–`412×915` layout |
 | `test/ui/household_settings_sheet_test.dart` | `HouseholdSettingsSheet` window add/edit/toggle, logged-today notice, time picker, treat limit, save guard, `360×800`–`412×915` layout |
+| `test/ui/design_system_and_theme_test.dart` | `ThemeModeStore`/`PackHqAppearanceCard` persistence & switching, Dark Mode `360×800`/`<680` overflows, `TodayMealDotsStrip`, `SnoopMoodResolver`, `SnoopQuoteEngine`, `ComicPressable`, `ComicCelebrationBurst`, `SnoopLoadingScaffold`, `1280×900` `<=520px` Web column |
 
 **Android JVM Unit Tests (`android/app/src/test/`):** `junit:junit:4.13.2` + `org.json:json:20240303` covering `MealScheduleModel`, `MealWindowResolver` (overnight/pre-first-window wrap-around, multi-rollover offline resolution, treat date rollover, ISO-8601 parsing), `WidgetFirestoreSync.parseAndResolve`, and `WidgetContentFormatter` responsive tiers.
 
-**UI invariants:** Finite animations only (`AnimatedSwitcher`/`AnimatedContainer` so `pumpAndSettle()` never hangs); zero `RenderFlex` overflow at `360×800` and compact height `<680`.
+**UI invariants:** Finite animations only (`AnimatedSwitcher`/`AnimatedContainer` and single-shot `ComicCelebrationBurst` so `pumpAndSettle()` never hangs); zero `RenderFlex` overflow at `360×800` and compact height `<680` in both Light and Warm Charcoal Dark themes.
 
 ## 4. Verification & Builds
 - **Gate (`./scripts/verify.sh`):** Runs (1) `check-dev-docs-sync.sh --check`, (2) `dart format` check, (3) `flutter analyze --no-pub --fatal-infos`, (4) `flutter test --no-pub -r failures-only`, (5) `flutter build web --release --no-pub --no-wasm-dry-run`. *(CI template: `scripts/github-ci-workflow.yml` -> move to `.github/workflows/ci.yml` to activate.)*

@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../../../../domain/models/treat_event.dart';
 import '../../../core/app_theme.dart';
+import '../../../core/snoop_art.dart';
 import '../widgets/custom_treat_sheet.dart';
 import '../widgets/treat_jar_rows.dart';
 
 export '../widgets/custom_treat_sheet.dart' show CustomTreatSheet, OnLogCustomTreat;
 
-/// Standalone Neo-Brutalist Material 3 card for Snoop's daily Treat Jar:
+/// Standalone Neo-Brutalist card for Snoop's daily Treat Jar:
 /// - Live daily treat count & calorie badge + soft over-limit warning ("Chonk Alert!")
 /// - 1-tap quick preset chips + custom treat bottom sheet
 /// - Expandable "Today's Treats" drawer with per-item delete action
@@ -114,6 +115,7 @@ class _TreatJarCardState extends State<TreatJarCard> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     final sortedTreats = List<TreatEvent>.of(widget.todayTreats)
       ..sort((a, b) => b.givenAt.compareTo(a.givenAt));
     final count = _totalTreatCount;
@@ -123,8 +125,10 @@ class _TreatJarCardState extends State<TreatJarCard> {
     final overBy = count - limit;
 
     final pillBgColor = isOverLimit
-        ? AppTheme.snoopTonguePink.withValues(alpha: 0.30)
-        : (count > 0 ? AppTheme.fedSurface : AppTheme.snoopCollarGold.withValues(alpha: 0.32));
+        ? palette.alertSurface
+        : (count > 0
+            ? palette.fedSurface
+            : palette.collarGold.withValues(alpha: palette.isDark ? 0.25 : 0.32));
 
     final pillText = isOverLimit
         ? '⚠️ $count / $limit TREATS • CHONK ALERT!'
@@ -136,9 +140,9 @@ class _TreatJarCardState extends State<TreatJarCard> {
         horizontal: widget.isCompact ? 14 : 16,
         vertical: widget.isCompact ? 10 : 14,
       ),
-      decoration: AppTheme.comicCardDecoration(
-        color: AppTheme.creamCard,
-        borderColor: AppTheme.inkDark,
+      decoration: palette.comicCardDecoration(
+        color: palette.cardSurface,
+        borderColor: palette.borderColor,
         borderRadius: 22,
         borderWidth: 2.2,
         shadowOffset: 3.5,
@@ -155,11 +159,10 @@ class _TreatJarCardState extends State<TreatJarCard> {
             children: <Widget>[
               Text(
                 "🦴 ${widget.petName.toUpperCase()}'S TREAT JAR",
-                style: TextStyle(
-                  fontSize: widget.isCompact ? 13 : 14,
-                  fontWeight: FontWeight.w900,
+                style: AppTheme.displayStyle(
+                  fontSize: widget.isCompact ? 13.5 : 14.5,
                   letterSpacing: 0.4,
-                  color: AppTheme.inkDark,
+                  color: palette.inkPrimary,
                 ),
               ),
               InkWell(
@@ -175,9 +178,9 @@ class _TreatJarCardState extends State<TreatJarCard> {
                         horizontal: 10,
                         vertical: 4,
                       ),
-                      decoration: AppTheme.comicPillDecoration(
+                      decoration: palette.comicPillDecoration(
                         color: pillBgColor,
-                        borderColor: AppTheme.inkDark,
+                        borderColor: isOverLimit ? palette.alertAccent : palette.borderColor,
                         borderWidth: 1.7,
                       ),
                       child: Row(
@@ -187,20 +190,19 @@ class _TreatJarCardState extends State<TreatJarCard> {
                             child: Text(
                               pillText,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w900,
-                                color: AppTheme.inkDark,
+                              style: AppTheme.displayStyle(
+                                fontSize: 11.5,
+                                color: palette.inkPrimary,
                                 letterSpacing: 0.3,
                               ),
                             ),
                           ),
                           if (widget.onOpenSettings != null) ...<Widget>[
                             const SizedBox(width: 4),
-                            const Icon(
+                            Icon(
                               Icons.tune,
                               size: 13,
-                              color: AppTheme.inkDark,
+                              color: palette.inkPrimary,
                             ),
                           ],
                         ],
@@ -218,25 +220,36 @@ class _TreatJarCardState extends State<TreatJarCard> {
             Container(
               key: TreatJarCard.overLimitBannerKey,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: AppTheme.comicCardDecoration(
-                color: AppTheme.snoopTonguePink.withValues(alpha: 0.16),
-                borderColor: AppTheme.inkDark,
+              decoration: palette.comicCardDecoration(
+                color: palette.alertSurface,
+                borderColor: palette.alertAccent,
                 borderRadius: 14,
                 borderWidth: 1.8,
                 shadowOffset: 2,
               ),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
-                  const Text('🐾 ', style: TextStyle(fontSize: 14)),
+                  SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: Image.asset(
+                      SnoopMood.chonkAlert.assetPath,
+                      fit: BoxFit.contain,
+                      semanticLabel: SnoopMood.chonkAlert.semanticLabel,
+                      errorBuilder: (_, __, ___) =>
+                          const Text('🐾', style: TextStyle(fontSize: 18)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Easy on the snacks! ${widget.petName} is +$overBy over the '
                       '$limit-treat daily goal ($calories kcal today).',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
-                        color: AppTheme.inkDark,
+                        color: palette.inkPrimary,
                         height: 1.25,
                       ),
                     ),
@@ -251,7 +264,7 @@ class _TreatJarCardState extends State<TreatJarCard> {
           // 1-Tap Preset Chips + Custom Button
           Wrap(
             spacing: 8,
-            runSpacing: 4,
+            runSpacing: 6,
             children: <Widget>[
               for (final preset in TreatJarCard._quickPresets)
                 QuickTreatChip(
@@ -259,7 +272,7 @@ class _TreatJarCardState extends State<TreatJarCard> {
                   emoji: preset.emoji,
                   label: _shortPresetLabel(preset),
                   calories: preset.defaultCalories,
-                  backgroundColor: AppTheme.hungrySurface,
+                  backgroundColor: palette.hungrySurface,
                   isLoading: widget.activeLoggingPreset == preset,
                   enabled: widget.activeLoggingPreset == null,
                   onTap: () => widget.onLogPreset(preset),
@@ -268,8 +281,8 @@ class _TreatJarCardState extends State<TreatJarCard> {
                 key: TreatJarCard.customTreatButtonKey,
                 emoji: '✨',
                 label: '+ Custom',
-                backgroundColor: AppTheme.snoopCollarGold.withValues(
-                  alpha: 0.35,
+                backgroundColor: palette.collarGold.withValues(
+                  alpha: palette.isDark ? 0.28 : 0.35,
                 ),
                 isLoading: widget.activeLoggingPreset == TreatPreset.custom,
                 enabled: widget.activeLoggingPreset == null,
@@ -290,9 +303,9 @@ class _TreatJarCardState extends State<TreatJarCard> {
               alignment: Alignment.center,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: AppTheme.pageBackground,
+                color: palette.subtleSurface,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppTheme.inkDark, width: 1.6),
+                border: Border.all(color: palette.borderColor, width: 1.6),
               ),
               child: Row(
                 children: <Widget>[
@@ -305,10 +318,10 @@ class _TreatJarCardState extends State<TreatJarCard> {
                               : _buildCollapsedSummary(sortedTreats)),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
-                        color: AppTheme.inkDark,
+                        color: palette.inkPrimary,
                       ),
                     ),
                   ),
@@ -316,7 +329,7 @@ class _TreatJarCardState extends State<TreatJarCard> {
                   Icon(
                     _isDrawerExpanded ? Icons.expand_less : Icons.expand_more,
                     size: 18,
-                    color: AppTheme.inkDark,
+                    color: palette.inkPrimary,
                   ),
                 ],
               ),
@@ -326,15 +339,15 @@ class _TreatJarCardState extends State<TreatJarCard> {
           if (_isDrawerExpanded) ...<Widget>[
             const SizedBox(height: 8),
             if (sortedTreats.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text(
-                  'Tap any preset above when Snoop earns a snack!',
+                  'Tap any preset above when ${widget.petName} earns a snack!',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: AppTheme.inkMuted,
+                    color: palette.inkMuted,
                   ),
                 ),
               )

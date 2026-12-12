@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../data/repositories/household_repository.dart';
 import '../../../core/app_theme.dart';
@@ -40,6 +41,7 @@ class ScoopHolderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     final normalizedName = viewModel.currentMemberName.trim().toLowerCase();
     final isKeni = normalizedName == 'keni';
     final isAshley = normalizedName == 'ashley';
@@ -50,8 +52,8 @@ class ScoopHolderCard extends StatelessWidget {
     return Container(
       key: cardKey,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: AppTheme.comicCardDecoration(
-        color: AppTheme.creamCard,
+      decoration: palette.comicCardDecoration(
+        color: palette.cardSurface,
         borderRadius: 20,
         borderWidth: 2,
         shadowOffset: 3,
@@ -65,40 +67,39 @@ class ScoopHolderCard extends StatelessWidget {
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
-              const Text(
+              Text(
                 '🥣 Scoop Holder (This Phone)',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w900,
-                  color: AppTheme.inkDark,
+                style: AppTheme.displayStyle(
+                  fontSize: 15,
+                  color: palette.inkPrimary,
                 ),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: AppTheme.comicPillDecoration(
-                  color: AppTheme.fedSurface,
+                decoration: palette.comicPillDecoration(
+                  color: palette.fedSurface,
                   borderWidth: 1.5,
                 ),
                 child: Text(
                   viewModel.isSwitchingMember
                       ? 'Saving...'
                       : 'Bound: ${viewModel.currentMemberName}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.inkDark,
+                    fontWeight: FontWeight.w800,
+                    color: palette.inkPrimary,
                   ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             'Remembered across restarts, Home Widget taps & NFC scans.',
             style: TextStyle(
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
-              color: AppTheme.inkMuted,
+              color: palette.inkMuted,
             ),
           ),
           const SizedBox(height: 8),
@@ -113,10 +114,13 @@ class ScoopHolderCard extends StatelessWidget {
                 selected: isKeni,
                 materialTapTargetSize: MaterialTapTargetSize.padded,
                 onSelected: isInteractive
-                    ? (_) => onSelectMember(
+                    ? (_) {
+                        HapticFeedback.selectionClick();
+                        onSelectMember(
                           uid: InMemoryHouseholdRepository.keniUid,
                           name: 'Keni',
-                        )
+                        );
+                      }
                     : null,
               ),
               ChoiceChip(
@@ -125,10 +129,13 @@ class ScoopHolderCard extends StatelessWidget {
                 selected: isAshley,
                 materialTapTargetSize: MaterialTapTargetSize.padded,
                 onSelected: isInteractive
-                    ? (_) => onSelectMember(
+                    ? (_) {
+                        HapticFeedback.selectionClick();
+                        onSelectMember(
                           uid: InMemoryHouseholdRepository.ashleyUid,
                           name: 'Ashley',
-                        )
+                        );
+                      }
                     : null,
               ),
               if (isCustomOrSitter)
@@ -143,10 +150,10 @@ class ScoopHolderCard extends StatelessWidget {
                 ),
               ActionChip(
                 key: customButtonKey,
-                avatar: const Icon(
+                avatar: Icon(
                   Icons.edit_outlined,
                   size: 14,
-                  color: AppTheme.inkDark,
+                  color: palette.inkPrimary,
                 ),
                 label: const Text('Custom'),
                 materialTapTargetSize: MaterialTapTargetSize.padded,
@@ -159,16 +166,17 @@ class ScoopHolderCard extends StatelessWidget {
             Container(
               key: errorBannerKey,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: AppTheme.comicCardDecoration(
-                color: AppTheme.snoopTonguePink.withValues(alpha: 0.18),
+              decoration: palette.comicCardDecoration(
+                color: palette.alertSurface,
+                borderColor: palette.alertAccent,
                 borderRadius: 12,
                 borderWidth: 1.5,
                 shadowOffset: 2,
               ),
               child: Text(
                 errorMessage!,
-                style: const TextStyle(
-                  color: AppTheme.inkDark,
+                style: TextStyle(
+                  color: palette.inkPrimary,
                   fontWeight: FontWeight.w700,
                   fontSize: 12.5,
                 ),
@@ -187,10 +195,10 @@ class ScoopHolderCard extends StatelessWidget {
                 style: OutlinedButton.styleFrom(
                   tapTargetSize: MaterialTapTargetSize.padded,
                   minimumSize: const Size(64, 44),
-                  side: const BorderSide(color: AppTheme.inkDark, width: 1.8),
-                  foregroundColor: AppTheme.inkDark,
-                  backgroundColor: AppTheme.snoopCollarGold.withValues(
-                    alpha: 0.25,
+                  side: BorderSide(color: palette.borderColor, width: 1.8),
+                  foregroundColor: palette.inkPrimary,
+                  backgroundColor: palette.collarGold.withValues(
+                    alpha: palette.isDark ? 0.22 : 0.25,
                   ),
                 ),
                 icon: const Icon(Icons.notifications_active_outlined, size: 16),
@@ -255,6 +263,7 @@ class _CustomScoopHolderDialogState extends State<CustomScoopHolderDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     final screenSize = MediaQuery.sizeOf(context);
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -265,8 +274,8 @@ class _CustomScoopHolderDialogState extends State<CustomScoopHolderDialog> {
           maxHeight: screenSize.height * 0.85,
         ),
         child: Container(
-          decoration: AppTheme.comicCardDecoration(
-            color: AppTheme.pageBackground,
+          decoration: palette.comicCardDecoration(
+            color: palette.pageBackground,
             borderRadius: 22,
             borderWidth: 2.5,
             shadowOffset: 4,
@@ -277,12 +286,11 @@ class _CustomScoopHolderDialogState extends State<CustomScoopHolderDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                const Text(
+                Text(
                   'Custom Scoop Holder',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.inkDark,
+                  style: AppTheme.displayStyle(
+                    fontSize: 19,
+                    color: palette.inkPrimary,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -293,14 +301,17 @@ class _CustomScoopHolderDialogState extends State<CustomScoopHolderDialog> {
                   autofocus: true,
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => _submit(),
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                  decoration: const InputDecoration(
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: palette.inkPrimary,
+                  ),
+                  decoration: InputDecoration(
                     labelText: 'Your Name',
                     hintText: 'e.g. Mom, Sam',
                     counterText: '',
                     prefixIcon: Icon(
                       Icons.person_outline,
-                      color: AppTheme.snoopCoatBlack,
+                      color: palette.inkPrimary,
                     ),
                   ),
                 ),
@@ -308,8 +319,8 @@ class _CustomScoopHolderDialogState extends State<CustomScoopHolderDialog> {
                   const SizedBox(height: 8),
                   Text(
                     _errorText!,
-                    style: const TextStyle(
-                      color: AppTheme.hungryPrimary,
+                    style: TextStyle(
+                      color: palette.hungryPrimary,
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
                     ),

@@ -15,7 +15,7 @@ typedef OnSaveHouseholdSettings = Future<bool> Function(
   int dailyTreatLimit,
 );
 
-/// Standalone Neo-Brutalist Material 3 bottom sheet for configuring a household's
+/// Standalone Neo-Brutalist bottom sheet for configuring a household's
 /// daily [MealSchedule] (1..6 windows, custom labels/emojis, minute-level times)
 /// and daily treat allowance (`1..20`).
 class HouseholdSettingsSheet extends StatefulWidget {
@@ -244,134 +244,140 @@ class _HouseholdSettingsSheetState extends State<HouseholdSettingsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     final screenHeight = MediaQuery.sizeOf(context).height;
     final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
     final enabledSorted = _windows.where((w) => w.enabled).toList()
       ..sort((a, b) => a.startMinutesOfDay.compareTo(b.startMinutesOfDay));
     final validationMsg = _submitError ?? _draftSchedule.validate();
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: screenHeight * 0.90),
-      child: Container(
-        key: HouseholdSettingsSheet.sheetKey,
-        decoration: const BoxDecoration(
-          color: AppTheme.pageBackground,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          border: Border(
-            top: BorderSide(color: AppTheme.inkDark, width: 3),
-            left: BorderSide(color: AppTheme.inkDark, width: 3),
-            right: BorderSide(color: AppTheme.inkDark, width: 3),
+    return Center(
+      heightFactor: 1.0,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 520,
+          maxHeight: screenHeight * 0.90,
+        ),
+        child: Container(
+          key: HouseholdSettingsSheet.sheetKey,
+          decoration: BoxDecoration(
+            color: palette.pageBackground,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            border: Border(
+              top: BorderSide(color: palette.borderColor, width: 3),
+              left: BorderSide(color: palette.borderColor, width: 3),
+              right: BorderSide(color: palette.borderColor, width: 3),
+            ),
           ),
-        ),
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 12,
-          bottom: viewInsetsBottom + 24,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Center(
-                child: Container(
-                  width: 52,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: AppTheme.snoopCurlHighlight,
-                    borderRadius: BorderRadius.circular(999),
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 12,
+            bottom: viewInsetsBottom + 24,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Center(
+                  child: Container(
+                    width: 52,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: palette.dragHandleColor,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              SettingsHeaderCard(petName: widget.petName),
-              const SizedBox(height: 14),
-              CyclePreviewCard(
-                key: HouseholdSettingsSheet.cyclePreviewKey,
-                enabledWindows: enabledSorted,
-              ),
-              if (_disabledOrRemovedLoggedTodayIds.isNotEmpty) ...<Widget>[
-                const SizedBox(height: 10),
-                const SettingsNoticeBanner(
-                  key: HouseholdSettingsSheet.loggedTodayNoticeKey,
-                  backgroundColor: AppTheme.hungrySurface,
-                  leading: Text('📌 ', style: TextStyle(fontSize: 14)),
-                  message: 'Already logged today — disabling or removing this '
-                      'window updates the active schedule while keeping '
-                      "today's meal log safe in Belly Log history.",
+                const SizedBox(height: 14),
+                SettingsHeaderCard(petName: widget.petName),
+                const SizedBox(height: 14),
+                CyclePreviewCard(
+                  key: HouseholdSettingsSheet.cyclePreviewKey,
+                  enabledWindows: enabledSorted,
+                ),
+                if (_disabledOrRemovedLoggedTodayIds.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 10),
+                  SettingsNoticeBanner(
+                    key: HouseholdSettingsSheet.loggedTodayNoticeKey,
+                    backgroundColor: palette.hungrySurface,
+                    leading: const Text('📌 ', style: TextStyle(fontSize: 14)),
+                    message: 'Already logged today — disabling or removing this '
+                        'window updates the active schedule while keeping '
+                        "today's meal log safe in Belly Log history.",
+                  ),
+                ],
+                const SizedBox(height: 14),
+                AbsorbPointer(
+                  absorbing: _isSaving,
+                  child: Opacity(
+                    opacity: _isSaving ? 0.65 : 1.0,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        MealWindowsSection(
+                          windows: _windows,
+                          todayLoggedWindowIds: widget.todayLoggedWindowIds,
+                          onToggleWindow: (id, enabled) =>
+                              _updateWindow(id, (w) => w.copyWith(enabled: enabled)),
+                          onPickWindowTime: _pickWindowTime,
+                          onEditWindowMetadata: _editWindowMetadata,
+                          onDeleteWindow: _deleteWindow,
+                          onAddPresetWindow: _addPresetWindow,
+                          onAddCustomWindow: _addCustomWindow,
+                        ),
+                        const SizedBox(height: 16),
+                        DailyTreatAllowanceCard(
+                          petName: widget.petName,
+                          dailyTreatLimit: _dailyTreatLimit,
+                          onChanged: (value) => setState(() => _dailyTreatLimit = value),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (validationMsg != null) ...<Widget>[
+                  const SizedBox(height: 12),
+                  SettingsNoticeBanner(
+                    key: HouseholdSettingsSheet.validationErrorKey,
+                    backgroundColor: palette.alertSurface,
+                    borderColor: palette.alertAccent,
+                    leading: Icon(
+                      Icons.error_outline,
+                      size: 18,
+                      color: palette.inkPrimary,
+                    ),
+                    message: validationMsg,
+                  ),
+                ],
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  key: HouseholdSettingsSheet.saveButtonKey,
+                  onPressed: _isSaving ? null : _handleSave,
+                  icon: Icon(
+                    _isSaving ? Icons.hourglass_top : Icons.check_circle_outline,
+                    size: 19,
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: palette.fedPrimary,
+                    foregroundColor: palette.onFedPrimary,
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(color: palette.strongBorderColor, width: 2),
+                    ),
+                  ),
+                  label: Text(
+                    _isSaving ? 'Saving Schedule...' : 'Save Schedule & Treat Goal',
+                    style: AppTheme.displayStyle(
+                      fontSize: 16,
+                      color: palette.onFedPrimary,
+                    ),
+                  ),
                 ),
               ],
-              const SizedBox(height: 14),
-              AbsorbPointer(
-                absorbing: _isSaving,
-                child: Opacity(
-                  opacity: _isSaving ? 0.65 : 1.0,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      MealWindowsSection(
-                        windows: _windows,
-                        todayLoggedWindowIds: widget.todayLoggedWindowIds,
-                        onToggleWindow: (id, enabled) =>
-                            _updateWindow(id, (w) => w.copyWith(enabled: enabled)),
-                        onPickWindowTime: _pickWindowTime,
-                        onEditWindowMetadata: _editWindowMetadata,
-                        onDeleteWindow: _deleteWindow,
-                        onAddPresetWindow: _addPresetWindow,
-                        onAddCustomWindow: _addCustomWindow,
-                      ),
-                      const SizedBox(height: 16),
-                      DailyTreatAllowanceCard(
-                        petName: widget.petName,
-                        dailyTreatLimit: _dailyTreatLimit,
-                        onChanged: (value) => setState(() => _dailyTreatLimit = value),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (validationMsg != null) ...<Widget>[
-                const SizedBox(height: 12),
-                SettingsNoticeBanner(
-                  key: HouseholdSettingsSheet.validationErrorKey,
-                  backgroundColor: AppTheme.snoopTonguePink.withValues(
-                    alpha: 0.22,
-                  ),
-                  leading: const Icon(
-                    Icons.error_outline,
-                    size: 18,
-                    color: AppTheme.inkDark,
-                  ),
-                  message: validationMsg,
-                ),
-              ],
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                key: HouseholdSettingsSheet.saveButtonKey,
-                onPressed: _isSaving ? null : _handleSave,
-                icon: Icon(
-                  _isSaving ? Icons.hourglass_top : Icons.check_circle_outline,
-                  size: 19,
-                ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppTheme.fedPrimary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 15),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: const BorderSide(color: AppTheme.inkDark, width: 2),
-                  ),
-                ),
-                label: Text(
-                  _isSaving ? 'Saving Schedule...' : 'Save Schedule & Treat Goal',
-                  style: const TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

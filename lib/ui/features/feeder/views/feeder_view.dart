@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../domain/models/household.dart';
 import '../../../../domain/models/meal_window.dart';
 import '../../../../domain/models/treat_event.dart';
 import '../../../core/app_theme.dart';
-import '../../../core/snoop_mascot.dart';
+import '../../../core/snoop_art.dart';
+import '../../../core/snoop_loading_scaffold.dart';
 import '../../onboarding/views/onboarding_sheet.dart';
 import '../../onboarding/views/scoop_holder_prompt_dialog.dart';
 import '../../settings/views/household_settings_sheet.dart';
@@ -13,12 +15,12 @@ import '../view_models/feeder_view_model.dart';
 import '../widgets/belly_log_history_section.dart';
 import '../widgets/feeder_banners.dart';
 import '../widgets/hero_status_and_feed_card.dart';
-import '../widgets/home_widget_preview_card.dart';
 
 export '../widgets/belly_log_history_section.dart';
 export '../widgets/feeder_banners.dart';
 export '../widgets/hero_status_and_feed_card.dart';
 export '../widgets/home_widget_preview_card.dart';
+export '../widgets/today_meal_dots_strip.dart';
 
 /// Main single-screen view designed around the "2-Second Rule":
 /// 1. Glance immediately at Snoop's current meal window & daily treat jar state.
@@ -51,6 +53,7 @@ class _FeederViewState extends State<FeederView> {
   bool _isScoopPromptOpen = false;
   bool _promptCheckScheduled = false;
   String? _lastSnackError;
+  int _celebrationTick = 0;
 
   @override
   void initState() {
@@ -106,6 +109,7 @@ class _FeederViewState extends State<FeederView> {
   }) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
+    final palette = context.snoopPalette;
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -114,7 +118,7 @@ class _FeederViewState extends State<FeederView> {
           action: actionLabel != null && onAction != null
               ? SnackBarAction(
                   label: actionLabel,
-                  textColor: AppTheme.snoopCollarGold,
+                  textColor: palette.collarGold,
                   onPressed: onAction,
                 )
               : null,
@@ -133,29 +137,33 @@ class _FeederViewState extends State<FeederView> {
     return top + box.size.height < kToolbarHeight;
   }
 
-  Future<void> _handleQuickTreatTap(TreatPreset preset) async {
-    final treat = await widget.viewModel.logQuickTreat(preset);
-    if (treat != null && mounted && _isUndoBarOffscreen()) {
-      _showActionSnackBar(
-        '${treat.emoji} ${treat.label} added — tap UNDO',
-        actionLabel: 'UNDO',
-        onAction: widget.viewModel.undoLastAction,
-      );
+  Future<void> _handlePrimaryMealTap({bool isExtraMeal = false}) async {
+    await widget.viewModel.markPetFed(isExtraMeal: isExtraMeal);
+    if (!mounted) return;
+    if (widget.viewModel.errorMessage == null && widget.viewModel.canUndo) {
+      HapticFeedback.mediumImpact();
+      setState(() => _celebrationTick++);
     }
   }
 
-  Future<void> _handleWidgetPreviewFeed() async {
-    await widget.viewModel.markPetFed();
-    if (mounted &&
-        widget.viewModel.errorMessage == null &&
-        widget.viewModel.canUndo &&
-        _isUndoBarOffscreen()) {
-      _showActionSnackBar(
-        '🥣 ${widget.viewModel.activeWindow.label} marked fed — tap UNDO',
-        actionLabel: 'UNDO',
-        onAction: widget.viewModel.undoLastAction,
-      );
+  Future<void> _handleQuickTreatTap(TreatPreset preset) async {
+    final treat = await widget.viewModel.logQuickTreat(preset);
+    if (treat != null && mounted) {
+      HapticFeedback.lightImpact();
+      setState(() => _celebrationTick++);
+      if (_isUndoBarOffscreen()) {
+        _showActionSnackBar(
+          '${treat.emoji} ${treat.label} added — tap UNDO',
+          actionLabel: 'UNDO',
+          onAction: widget.viewModel.undoLastAction,
+        );
+      }
     }
+  }
+
+  Future<void> _handleUndoTap() async {
+    HapticFeedback.mediumImpact();
+    await widget.viewModel.undoLastAction();
   }
 
   void _schedulePromptCheck() {
@@ -233,9 +241,7 @@ class _FeederViewState extends State<FeederView> {
       listenable: viewModel,
       builder: (context, _) {
         if (viewModel.isLoading) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
+          return const SnoopLoadingScaffold();
         }
 
         final household = viewModel.household;
@@ -261,8 +267,27 @@ class _FeederViewState extends State<FeederView> {
         final logYesterday =
             logicalDate == window.windowDate ? windowYesterday : _previousCalendarDate(logicalDate);
 
+        final recentNfcTap = viewModel.partnerNotificationBanner?.contains('Tap-to-Feed') ?? false;
+        final mood = SnoopMoodResolver.resolve(
+          isFed: isFed,
+          now: viewModel.currentNow,
+          schedule: viewModel.schedule,
+          recentNfcTap: recentNfcTap,
+        );
+        final quoteText = SnoopQuoteEngine.quoteFor(
+          isFed: isFed,
+          mood: mood,
+          mealLabel: window.label,
+          windowDate: window.windowDate,
+          windowId: window.windowId,
+          fedByName: currentFeeding?.fedByName,
+          isExtraMeal: currentFeeding?.isExtraMeal ?? false,
+          isChonkAlert: viewModel.isOverTreatLimit,
+        );
+
         return Scaffold(
           appBar: buildFeederAppBar(
+            context: context,
             petName: household.petName,
             joinCode: household.joinCode,
             isFed: isFed,
@@ -270,100 +295,104 @@ class _FeederViewState extends State<FeederView> {
             onOpenPackHq: () => _openPackHq(context),
           ),
           body: SafeArea(
-            child: Column(
-              children: <Widget>[
-                FeederPinnedBanners(
-                  errorMessage: viewModel.errorMessage,
-                  partnerBanner: viewModel.partnerNotificationBanner,
-                  isCompactHeight: isCompactHeight,
-                  onDismissError: () {
-                    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
-                    viewModel.dismissError();
-                  },
-                  onDismissPartnerBanner: viewModel.dismissPartnerBanner,
-                ),
-                Expanded(
-                  child: ListView(
-                    controller: _scrollController,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: isCompactHeight ? 4 : 12,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: Column(
+                  children: <Widget>[
+                    FeederPinnedBanners(
+                      errorMessage: viewModel.errorMessage,
+                      partnerBanner: viewModel.partnerNotificationBanner,
+                      isCompactHeight: isCompactHeight,
+                      onDismissError: () {
+                        ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+                        viewModel.dismissError();
+                      },
+                      onDismissPartnerBanner: viewModel.dismissPartnerBanner,
                     ),
-                    children: <Widget>[
-                      const SnoopTraitBadges(),
-                      SizedBox(height: sectionGap),
-                      HeroStatusAndFeedCard(
-                        household: household,
-                        window: window,
-                        currentFeeding: currentFeeding,
-                        isFed: isFed,
-                        isLoggingMeal: viewModel.isLoggingMeal,
-                        isCompactHeight: isCompactHeight,
-                        activeMemberName: viewModel.currentMemberName,
-                        yesterdayLogicalDate: windowYesterday,
-                        onTapFeed: () => viewModel.markPetFed(),
-                        onTapExtraMeal: () => viewModel.markPetFed(isExtraMeal: true),
-                        onOpenSchedule: () => _openHouseholdSettings(context, household),
-                      ),
-                      if (viewModel.canUndo || viewModel.isUndoing) ...<Widget>[
-                        SizedBox(height: sectionGap),
-                        UndoBar(
-                          key: _undoBarKey,
-                          bannerText: viewModel.undoBannerText,
-                          secondsRemaining: viewModel.undoSecondsRemaining,
-                          isUndoing: viewModel.isUndoing,
-                          onUndo: viewModel.undoLastAction,
+                    Expanded(
+                      child: ListView(
+                        controller: _scrollController,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: isCompactHeight ? 4 : 12,
                         ),
-                      ],
-                      SizedBox(height: isCompactHeight ? 8 : 14),
-                      TreatJarCard(
-                        petName: household.petName,
-                        todayTreats: viewModel.todayTreats,
-                        dailyTreatLimit: viewModel.dailyTreatLimit,
-                        currentMemberUid: viewModel.currentMemberUid,
-                        isCompact: isCompactHeight,
-                        activeLoggingPreset: viewModel.activeLoggingPreset,
-                        deletingTreatIds: viewModel.deletingTreatIds,
-                        onLogPreset: _handleQuickTreatTap,
-                        onLogCustomTreat: ({
-                          required label,
-                          required quantity,
-                          required caloriesPerUnit,
-                          note,
-                        }) async {
-                          await viewModel.logCustomTreat(
-                            label: label,
-                            quantity: quantity,
-                            caloriesPerUnit: caloriesPerUnit,
-                            note: note,
-                            rethrowOnError: true,
-                          );
-                        },
-                        onDeleteTreat: viewModel.deleteTreat,
-                        onOpenSettings: () => _openHouseholdSettings(context, household),
+                        children: <Widget>[
+                          HeroStatusAndFeedCard(
+                            household: household,
+                            window: window,
+                            currentFeeding: currentFeeding,
+                            isFed: isFed,
+                            isLoggingMeal: viewModel.isLoggingMeal,
+                            isCompactHeight: isCompactHeight,
+                            activeMemberName: viewModel.currentMemberName,
+                            yesterdayLogicalDate: windowYesterday,
+                            mood: mood,
+                            quoteText: quoteText,
+                            celebrationTick: _celebrationTick,
+                            onTapFeed: () => _handlePrimaryMealTap(),
+                            onTapExtraMeal: () => _handlePrimaryMealTap(isExtraMeal: true),
+                            onOpenSchedule: () => _openHouseholdSettings(context, household),
+                          ),
+                          if (viewModel.canUndo || viewModel.isUndoing) ...<Widget>[
+                            SizedBox(height: sectionGap),
+                            UndoBar(
+                              key: _undoBarKey,
+                              bannerText: viewModel.undoBannerText,
+                              secondsRemaining: viewModel.undoSecondsRemaining,
+                              isUndoing: viewModel.isUndoing,
+                              onUndo: _handleUndoTap,
+                            ),
+                          ],
+                          SizedBox(height: isCompactHeight ? 8 : 14),
+                          TreatJarCard(
+                            petName: household.petName,
+                            todayTreats: viewModel.todayTreats,
+                            dailyTreatLimit: viewModel.dailyTreatLimit,
+                            currentMemberUid: viewModel.currentMemberUid,
+                            isCompact: isCompactHeight,
+                            activeLoggingPreset: viewModel.activeLoggingPreset,
+                            deletingTreatIds: viewModel.deletingTreatIds,
+                            onLogPreset: _handleQuickTreatTap,
+                            onLogCustomTreat: ({
+                              required label,
+                              required quantity,
+                              required caloriesPerUnit,
+                              note,
+                            }) async {
+                              final treat = await viewModel.logCustomTreat(
+                                label: label,
+                                quantity: quantity,
+                                caloriesPerUnit: caloriesPerUnit,
+                                note: note,
+                                rethrowOnError: true,
+                              );
+                              if (treat != null && mounted) {
+                                HapticFeedback.lightImpact();
+                                setState(() => _celebrationTick++);
+                              }
+                            },
+                            onDeleteTreat: viewModel.deleteTreat,
+                            onOpenSettings: () => _openHouseholdSettings(context, household),
+                          ),
+                          SizedBox(height: isCompactHeight ? 10 : 16),
+                          RecentHistorySection(
+                            petName: household.petName,
+                            isExpanded: viewModel.isHistoryExpanded,
+                            isLoadingHistory: viewModel.isLoadingHistory,
+                            onToggleExpanded: viewModel.toggleHistoryExpanded,
+                            mealEvents: viewModel.history,
+                            treatEvents: viewModel.recentTreats,
+                            currentLogicalDate: logicalDate,
+                            yesterdayLogicalDate: logYesterday,
+                          ),
+                          const SizedBox(height: 16),
+                        ],
                       ),
-                      SizedBox(height: isCompactHeight ? 10 : 16),
-                      HomeWidgetPreviewCard(
-                        snapshot: viewModel.widgetSnapshot,
-                        isLoggingMeal: viewModel.isLoggingMeal,
-                        onTapFeed: _handleWidgetPreviewFeed,
-                      ),
-                      SizedBox(height: isCompactHeight ? 10 : 16),
-                      RecentHistorySection(
-                        petName: household.petName,
-                        isExpanded: viewModel.isHistoryExpanded,
-                        isLoadingHistory: viewModel.isLoadingHistory,
-                        onToggleExpanded: viewModel.toggleHistoryExpanded,
-                        mealEvents: viewModel.history,
-                        treatEvents: viewModel.recentTreats,
-                        currentLogicalDate: logicalDate,
-                        yesterdayLogicalDate: logYesterday,
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         );

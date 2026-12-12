@@ -18,6 +18,8 @@ class ComicSpeechBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -28,13 +30,13 @@ class ComicSpeechBubble extends StatelessWidget {
             vertical: compact ? 6 : 10,
           ),
           decoration: BoxDecoration(
-            color: AppTheme.creamCard,
+            color: palette.cardSurface,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppTheme.inkDark, width: 2.2),
-            boxShadow: const [
+            border: Border.all(color: palette.borderColor, width: 2.2),
+            boxShadow: [
               BoxShadow(
-                color: AppTheme.inkDark,
-                offset: Offset(0, 3),
+                color: palette.shadowColor,
+                offset: const Offset(0, 3),
                 blurRadius: 0,
               ),
             ],
@@ -55,7 +57,7 @@ class ComicSpeechBubble extends StatelessWidget {
                     fontSize: compact ? 12.0 : 13.5,
                     fontWeight: FontWeight.w800,
                     fontStyle: FontStyle.italic,
-                    color: AppTheme.inkDark,
+                    color: palette.inkPrimary,
                     height: 1.3,
                   ),
                 ),
@@ -63,9 +65,12 @@ class ComicSpeechBubble extends StatelessWidget {
             ],
           ),
         ),
-        const CustomPaint(
-          size: Size(18, 8),
-          painter: _SpeechTailPainter(fillColor: AppTheme.creamCard),
+        CustomPaint(
+          size: const Size(18, 8),
+          painter: _SpeechTailPainter(
+            fillColor: palette.cardSurface,
+            borderColor: palette.borderColor,
+          ),
         ),
       ],
     );
@@ -73,9 +78,13 @@ class ComicSpeechBubble extends StatelessWidget {
 }
 
 class _SpeechTailPainter extends CustomPainter {
-  const _SpeechTailPainter({required this.fillColor});
+  const _SpeechTailPainter({
+    required this.fillColor,
+    required this.borderColor,
+  });
 
   final Color fillColor;
+  final Color borderColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -83,7 +92,7 @@ class _SpeechTailPainter extends CustomPainter {
       ..color = fillColor
       ..style = PaintingStyle.fill;
     final strokePaint = Paint()
-      ..color = AppTheme.inkDark
+      ..color = borderColor
       ..strokeWidth = 2.2
       ..style = PaintingStyle.stroke
       ..strokeJoin = StrokeJoin.round;
@@ -105,7 +114,7 @@ class _SpeechTailPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SpeechTailPainter oldDelegate) =>
-      oldDelegate.fillColor != fillColor;
+      oldDelegate.fillColor != fillColor || oldDelegate.borderColor != borderColor;
 }
 
 /// Tilted comic callout sticker floating around the Snoop mascot canvas.
@@ -115,14 +124,17 @@ class FloatingComicSticker extends StatelessWidget {
     required this.label,
     required this.backgroundColor,
     required this.rotation,
+    this.textColor,
   });
 
   final String label;
   final Color backgroundColor;
   final double rotation;
+  final Color? textColor;
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return Transform.rotate(
       angle: rotation,
       child: Container(
@@ -130,21 +142,20 @@ class FloatingComicSticker extends StatelessWidget {
         decoration: BoxDecoration(
           color: backgroundColor,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: AppTheme.inkDark, width: 1.8),
-          boxShadow: const [
+          border: Border.all(color: palette.borderColor, width: 1.8),
+          boxShadow: [
             BoxShadow(
-              color: AppTheme.inkDark,
-              offset: Offset(0, 2),
+              color: palette.shadowColor,
+              offset: const Offset(0, 2),
               blurRadius: 0,
             ),
           ],
         ),
         child: Text(
           label,
-          style: const TextStyle(
+          style: AppTheme.displayStyle(
             fontSize: 10.5,
-            fontWeight: FontWeight.w900,
-            color: AppTheme.inkDark,
+            color: textColor ?? palette.onCollarGold,
           ),
         ),
       ),
@@ -158,22 +169,28 @@ class SnoopTraitBadges extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Wrap(
+    final palette = context.snoopPalette;
+    final dark = palette.isDark;
+
+    return Wrap(
       spacing: 8,
       runSpacing: 6,
       alignment: WrapAlignment.center,
       children: [
         _TraitPill(
           label: '🐕‍🦺 90 lb Black Labradoodle',
-          backgroundColor: Color(0xFFFEF3C7),
+          backgroundColor: dark ? const Color(0xFF3A2D13) : const Color(0xFFFEF3C7),
+          textColor: palette.inkPrimary,
         ),
         _TraitPill(
           label: '✨ 100% Handsome',
-          backgroundColor: Color(0xFFE0F2FE),
+          backgroundColor: dark ? const Color(0xFF153142) : const Color(0xFFE0F2FE),
+          textColor: palette.inkPrimary,
         ),
         _TraitPill(
           label: '🤪 Professional Goofball',
-          backgroundColor: Color(0xFFFCE7F3),
+          backgroundColor: dark ? const Color(0xFF3A1D29) : const Color(0xFFFCE7F3),
+          textColor: palette.inkPrimary,
         ),
       ],
     );
@@ -181,26 +198,32 @@ class SnoopTraitBadges extends StatelessWidget {
 }
 
 class _TraitPill extends StatelessWidget {
-  const _TraitPill({required this.label, required this.backgroundColor});
+  const _TraitPill({
+    required this.label,
+    required this.backgroundColor,
+    required this.textColor,
+  });
 
   final String label;
   final Color backgroundColor;
+  final Color textColor;
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-      decoration: AppTheme.comicPillDecoration(
+      decoration: palette.comicPillDecoration(
         color: backgroundColor,
-        borderColor: AppTheme.inkDark,
+        borderColor: palette.borderColor,
         borderWidth: 1.8,
       ),
       child: Text(
         label,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 12.0,
           fontWeight: FontWeight.w800,
-          color: AppTheme.inkDark,
+          color: textColor,
         ),
       ),
     );

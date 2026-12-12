@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../domain/models/treat_event.dart';
 import '../../../core/app_theme.dart';
+import '../../../core/comic_pressable.dart';
 
 /// 1-tap Neo-Brutalist pill chip for logging a quick treat preset or opening the custom sheet.
 class QuickTreatChip extends StatelessWidget {
@@ -26,58 +27,48 @@ class QuickTreatChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     final isInteractive = enabled && !isLoading;
     final chipOpacity = isLoading ? 0.85 : (enabled ? 1.0 : 0.55);
 
     return Opacity(
       opacity: chipOpacity,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: isInteractive ? onTap : null,
-          borderRadius: BorderRadius.circular(999),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 44),
-            child: Center(
-              widthFactor: 1.0,
-              child: Ink(
-                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                decoration: AppTheme.comicPillDecoration(
-                  color: isLoading
-                      ? AppTheme.snoopCollarGold.withValues(alpha: 0.45)
-                      : backgroundColor,
-                  borderColor: AppTheme.inkDark,
-                  borderWidth: 1.8,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(isLoading ? '⏳' : emoji, style: const TextStyle(fontSize: 13)),
-                    const SizedBox(width: 5),
-                    Text(
-                      isLoading ? 'Logging...' : label,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w900,
-                        color: AppTheme.inkDark,
-                      ),
-                    ),
-                    if (!isLoading && calories != null) ...<Widget>[
-                      const SizedBox(width: 4),
-                      Text(
-                        '${calories}c',
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.inkMuted,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+      child: ComicPressable(
+        onTap: isInteractive ? onTap : null,
+        enabled: isInteractive,
+        hapticKind: ComicHapticKind.light,
+        color: isLoading ? palette.collarGold.withValues(alpha: 0.45) : backgroundColor,
+        borderColor: palette.borderColor,
+        borderRadius: 999,
+        borderWidth: 1.8,
+        shadowOffset: 2,
+        minWidth: 48,
+        minHeight: 44,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(isLoading ? '⏳' : emoji, style: const TextStyle(fontSize: 13)),
+            const SizedBox(width: 5),
+            Text(
+              isLoading ? 'Logging...' : label,
+              style: AppTheme.displayStyle(
+                fontSize: 12.5,
+                color: palette.inkPrimary,
               ),
             ),
-          ),
+            if (!isLoading && calories != null) ...<Widget>[
+              const SizedBox(width: 4),
+              Text(
+                '${calories}c',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: palette.inkMuted,
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -104,6 +95,7 @@ class TodayTreatRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     final qtyText = treat.quantity > 1 ? ' x${treat.quantity}' : '';
     final notePart = (treat.note != null && treat.note!.isNotEmpty) ? ' • "${treat.note}"' : '';
 
@@ -111,9 +103,9 @@ class TodayTreatRow extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: palette.inputFill,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.inkDark, width: 1.6),
+        border: Border.all(color: palette.borderColor, width: 1.6),
       ),
       child: Row(
         children: <Widget>[
@@ -122,9 +114,9 @@ class TodayTreatRow extends StatelessWidget {
             height: 32,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: AppTheme.hungrySurface,
+              color: palette.hungrySurface,
               shape: BoxShape.circle,
-              border: Border.all(color: AppTheme.inkDark, width: 1.5),
+              border: Border.all(color: palette.borderColor, width: 1.5),
             ),
             child: Text(treat.emoji, style: const TextStyle(fontSize: 15)),
           ),
@@ -137,10 +129,10 @@ class TodayTreatRow extends StatelessWidget {
                   '${treat.label}$qtyText • ${treat.totalCalories} kcal',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.inkDark,
+                    fontWeight: FontWeight.w800,
+                    color: palette.inkPrimary,
                   ),
                 ),
                 const SizedBox(height: 1),
@@ -148,10 +140,10 @@ class TodayTreatRow extends StatelessWidget {
                   'Given by ${treat.givenByName} at $timeString$notePart',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: AppTheme.inkMuted,
+                    color: palette.inkMuted,
                   ),
                 ),
               ],
@@ -165,7 +157,7 @@ class TodayTreatRow extends StatelessWidget {
             icon: Icon(
               isDeleting ? Icons.hourglass_top : Icons.delete_outline,
               size: 19,
-              color: isDeleting ? AppTheme.inkMuted : AppTheme.inkDark,
+              color: isDeleting ? palette.inkMuted : palette.inkPrimary,
             ),
           ),
         ],

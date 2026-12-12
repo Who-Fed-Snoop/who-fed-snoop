@@ -66,18 +66,18 @@ class _EditWindowMetadataDialogState extends State<EditWindowMetadataDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return AlertDialog(
-      backgroundColor: AppTheme.creamCard,
+      backgroundColor: palette.cardSurface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(22),
-        side: const BorderSide(color: AppTheme.inkDark, width: 2.5),
+        side: BorderSide(color: palette.borderColor, width: 2.5),
       ),
-      title: const Text(
+      title: Text(
         '✏️ Customize Meal Window',
-        style: TextStyle(
-          fontSize: 17,
-          fontWeight: FontWeight.w900,
-          color: AppTheme.inkDark,
+        style: AppTheme.displayStyle(
+          fontSize: 18,
+          color: palette.inkPrimary,
         ),
       ),
       content: SingleChildScrollView(
@@ -101,10 +101,10 @@ class _EditWindowMetadataDialogState extends State<EditWindowMetadataDialog> {
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
                         color: _emojiController.text.trim() == emoji
-                            ? AppTheme.snoopCollarGold
-                            : Colors.white,
+                            ? palette.collarGold
+                            : palette.inputFill,
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppTheme.inkDark, width: 1.5),
+                        border: Border.all(color: palette.borderColor, width: 1.5),
                       ),
                       child: Text(emoji, style: const TextStyle(fontSize: 16)),
                     ),
@@ -116,6 +116,7 @@ class _EditWindowMetadataDialogState extends State<EditWindowMetadataDialog> {
               key: EditWindowMetadataDialog.emojiFieldKey,
               controller: _emojiController,
               maxLength: 8,
+              style: TextStyle(color: palette.inkPrimary),
               decoration: const InputDecoration(
                 labelText: 'Emoji (1..8 chars)',
                 counterText: '',
@@ -128,6 +129,7 @@ class _EditWindowMetadataDialogState extends State<EditWindowMetadataDialog> {
               controller: _labelController,
               maxLength: 24,
               textCapitalization: TextCapitalization.words,
+              style: TextStyle(color: palette.inkPrimary),
               decoration: const InputDecoration(
                 labelText: 'Window Name (1..24 chars)',
                 hintText: 'e.g. Second Breakfast',
@@ -139,10 +141,10 @@ class _EditWindowMetadataDialogState extends State<EditWindowMetadataDialog> {
               const SizedBox(height: 8),
               Text(
                 _dialogError!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
-                  color: AppTheme.hungryPrimary,
+                  color: palette.hungryPrimary,
                 ),
               ),
             ],
@@ -152,11 +154,11 @@ class _EditWindowMetadataDialogState extends State<EditWindowMetadataDialog> {
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text(
+          child: Text(
             'Cancel',
             style: TextStyle(
               fontWeight: FontWeight.w800,
-              color: AppTheme.inkMuted,
+              color: palette.inkMuted,
             ),
           ),
         ),

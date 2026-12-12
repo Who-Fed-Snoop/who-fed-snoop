@@ -1,90 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/app_theme.dart';
+import '../../../core/comic_pressable.dart';
+import '../../../core/snoop_art.dart';
 import '../../../core/snoop_mascot.dart';
 
-/// Builds the main Neo-Brutalist AppBar for `FeederView` with a 48dp Pack HQ pill.
-AppBar buildFeederAppBar({
-  required String petName,
-  required String joinCode,
-  required bool isFed,
-  required Key packHqButtonKey,
-  required VoidCallback onOpenPackHq,
-}) {
-  return AppBar(
-    titleSpacing: 16,
-    title: Row(
-      children: <Widget>[
-        SnoopMiniAvatar(size: 36, isHappy: isFed),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                'Who Fed $petName?',
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w900,
-                  fontSize: 19,
-                  color: AppTheme.inkDark,
-                  letterSpacing: -0.3,
-                ),
-              ),
-              const Text(
-                '90 lb Black Labradoodle • Official Belly Tracker',
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 11,
-                  color: AppTheme.inkMuted,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
-    actions: <Widget>[
-      Padding(
-        padding: const EdgeInsets.only(right: 14),
-        child: InkWell(
-          key: packHqButtonKey,
-          borderRadius: BorderRadius.circular(999),
-          onTap: onOpenPackHq,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            child: Center(
-              widthFactor: 1.0,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: AppTheme.comicPillDecoration(
-                  color: AppTheme.snoopCollarGold,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    const Icon(Icons.pets, size: 14, color: AppTheme.inkDark),
-                    const SizedBox(width: 5),
-                    Text(
-                      'Pack: $joinCode',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 12,
-                        color: AppTheme.inkDark,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ],
-  );
-}
+export 'feeder_app_bar.dart';
 
 /// Dismissible error banner shown when an action or stream sync fails.
 class ErrorBanner extends StatelessWidget {
@@ -102,17 +23,18 @@ class ErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return _FeederStatusBanner(
       bannerKey: bannerKey,
-      backgroundColor: const Color(0xFFFFEBEE),
-      borderColor: AppTheme.inkDark,
+      backgroundColor: palette.alertSurface,
+      borderColor: palette.alertAccent,
       emoji: '⚠️ ',
       message: message,
-      textColor: AppTheme.inkDark,
+      textColor: palette.inkPrimary,
       fontWeight: FontWeight.w800,
       dismissButtonKey: dismissButtonKey,
       dismissTooltip: 'Dismiss error',
-      dismissIconColor: AppTheme.inkDark,
+      dismissIconColor: palette.inkPrimary,
       onDismiss: onDismiss,
     );
   }
@@ -131,9 +53,10 @@ class PartnerPushBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return _FeederStatusBanner(
-      backgroundColor: AppTheme.snoopCoatBlack,
-      borderColor: AppTheme.snoopCollarGold,
+      backgroundColor: palette.darkCardSurface,
+      borderColor: palette.collarGold,
       emoji: '📣 ',
       message: message,
       textColor: Colors.white,
@@ -173,9 +96,10 @@ class _FeederStatusBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return Container(
       key: bannerKey,
-      decoration: AppTheme.comicCardDecoration(
+      decoration: palette.comicCardDecoration(
         color: backgroundColor,
         borderColor: borderColor,
         borderRadius: 16,
@@ -228,6 +152,7 @@ class UndoBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     final displayMessage = bannerText.isNotEmpty
         ? bannerText
         : (isUndoing
@@ -235,10 +160,10 @@ class UndoBar extends StatelessWidget {
             : '🦴 Accidental scoop? Undo within ${secondsRemaining}s');
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      decoration: AppTheme.comicCardDecoration(
-        color: AppTheme.creamCard,
-        borderColor: AppTheme.inkDark,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: palette.comicCardDecoration(
+        color: palette.cardSurface,
+        borderColor: palette.borderColor,
         borderRadius: 16,
         borderWidth: 2,
         shadowOffset: 3,
@@ -249,31 +174,44 @@ class UndoBar extends StatelessWidget {
           Flexible(
             child: Text(
               displayMessage,
-              style: const TextStyle(
+              style: TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 13,
-                color: AppTheme.inkDark,
+                color: palette.inkPrimary,
               ),
             ),
           ),
           const SizedBox(width: 8),
-          TextButton.icon(
+          ComicPressable(
             key: undoButtonKey,
-            onPressed: isUndoing ? null : onUndo,
-            style: TextButton.styleFrom(
-              tapTargetSize: MaterialTapTargetSize.padded,
-              minimumSize: const Size(64, 44),
-              backgroundColor: AppTheme.snoopCollarGold,
-              foregroundColor: AppTheme.inkDark,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(999),
-                side: const BorderSide(color: AppTheme.inkDark, width: 1.5),
-              ),
-            ),
-            icon: Icon(isUndoing ? Icons.hourglass_top : Icons.undo, size: 16),
-            label: Text(
-              isUndoing ? 'Undoing...' : 'UNDO',
-              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12),
+            onTap: isUndoing ? null : onUndo,
+            enabled: !isUndoing,
+            hapticKind: ComicHapticKind.medium,
+            color: palette.collarGold,
+            borderColor: palette.strongBorderColor,
+            borderRadius: 999,
+            borderWidth: 1.6,
+            shadowOffset: 2,
+            minWidth: 64,
+            minHeight: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  isUndoing ? Icons.hourglass_top : Icons.undo,
+                  size: 16,
+                  color: palette.onCollarGold,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  isUndoing ? 'Undoing...' : 'UNDO',
+                  style: AppTheme.displayStyle(
+                    fontSize: 12.5,
+                    color: palette.onCollarGold,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -351,45 +289,52 @@ class FeederEmptyStateScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return Scaffold(
       body: SafeArea(
         child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                if (errorMessage != null) ...<Widget>[
-                  ErrorBanner(
-                    message: errorMessage!,
-                    onDismiss: onDismissError,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  if (errorMessage != null) ...<Widget>[
+                    ErrorBanner(
+                      message: errorMessage!,
+                      onDismiss: onDismissError,
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  const Center(
+                    child: SnoopMiniAvatar(
+                      size: 64,
+                      isHappy: false,
+                      mood: SnoopMood.packHq,
+                    ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
+                  Text(
+                    errorMessage != null ? 'Unable to load household.' : 'No household configured.',
+                    textAlign: TextAlign.center,
+                    style: AppTheme.displayStyle(
+                      fontSize: 18,
+                      color: palette.inkPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Center(
+                    child: FilledButton.icon(
+                      key: retryButtonKey,
+                      onPressed: onRetry,
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: const Text('Retry'),
+                    ),
+                  ),
                 ],
-                const Center(
-                  child: SnoopMiniAvatar(size: 56, isHappy: false),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  errorMessage != null ? 'Unable to load household.' : 'No household configured.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.inkDark,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Center(
-                  child: FilledButton.icon(
-                    key: retryButtonKey,
-                    onPressed: onRetry,
-                    icon: const Icon(Icons.refresh, size: 18),
-                    label: const Text('Retry'),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),

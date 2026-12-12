@@ -43,6 +43,7 @@ class MealWindowsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     final existingIds = windows.map((w) => w.id).toSet();
     final missingPresets = _standardPresets.where((p) => !existingIds.contains(p.name)).toList();
 
@@ -52,23 +53,22 @@ class MealWindowsSection extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: <Widget>[
-            const Expanded(
+            Expanded(
               child: Text(
                 'MEAL WINDOWS (1–6 DAILY SLOTS)',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w900,
+                style: AppTheme.displayStyle(
+                  fontSize: 12.5,
                   letterSpacing: 0.5,
-                  color: AppTheme.inkDark,
+                  color: palette.inkPrimary,
                 ),
               ),
             ),
             Text(
               '${windows.length}/${MealSchedule.maxWindowCount}',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w800,
-                color: AppTheme.inkMuted,
+                color: palette.inkMuted,
               ),
             ),
           ],
@@ -103,15 +103,15 @@ class MealWindowsSection extends StatelessWidget {
                 ),
               ActionChip(
                 key: addCustomWindowButtonKey,
-                avatar: const Icon(
+                avatar: Icon(
                   Icons.add_alarm,
                   size: 16,
-                  color: AppTheme.inkDark,
+                  color: palette.inkPrimary,
                 ),
                 label: const Text('+ Custom Window'),
                 materialTapTargetSize: MaterialTapTargetSize.padded,
-                backgroundColor: AppTheme.snoopCollarGold.withValues(
-                  alpha: 0.35,
+                backgroundColor: palette.collarGold.withValues(
+                  alpha: palette.isDark ? 0.25 : 0.35,
                 ),
                 onPressed: onAddCustomWindow,
               ),
@@ -154,14 +154,15 @@ class WindowConfigCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     final timeLabel = formatMinutesOfDay(config.startMinutesOfDay);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: AppTheme.comicCardDecoration(
-        color: config.enabled ? AppTheme.creamCard : AppTheme.pageBackground,
-        borderColor: AppTheme.inkDark,
+      decoration: palette.comicCardDecoration(
+        color: config.enabled ? palette.cardSurface : palette.subtleSurface,
+        borderColor: palette.borderColor,
         borderRadius: 16,
         borderWidth: 1.9,
         shadowOffset: config.enabled ? 2.5 : 1,
@@ -181,10 +182,9 @@ class WindowConfigCard extends StatelessWidget {
                   children: <Widget>[
                     Text(
                       config.label,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w900,
-                        color: config.enabled ? AppTheme.inkDark : AppTheme.inkMuted,
+                      style: AppTheme.displayStyle(
+                        fontSize: 14.5,
+                        color: config.enabled ? palette.inkPrimary : palette.inkMuted,
                       ),
                     ),
                     if (isLoggedToday)
@@ -193,16 +193,17 @@ class WindowConfigCard extends StatelessWidget {
                           horizontal: 6,
                           vertical: 1.5,
                         ),
-                        decoration: AppTheme.comicPillDecoration(
-                          color: AppTheme.fedSurface,
+                        decoration: palette.comicPillDecoration(
+                          color: palette.fedSurface,
+                          borderColor: palette.fedPrimary,
                           borderWidth: 1.3,
                         ),
-                        child: const Text(
+                        child: Text(
                           'FED TODAY',
                           style: TextStyle(
                             fontSize: 9.5,
                             fontWeight: FontWeight.w900,
-                            color: AppTheme.inkDark,
+                            color: palette.inkPrimary,
                           ),
                         ),
                       ),
@@ -228,7 +229,7 @@ class WindowConfigCard extends StatelessWidget {
                 style: OutlinedButton.styleFrom(
                   tapTargetSize: MaterialTapTargetSize.padded,
                   minimumSize: const Size(48, 44),
-                  backgroundColor: Colors.white,
+                  backgroundColor: palette.inputFill,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 6,

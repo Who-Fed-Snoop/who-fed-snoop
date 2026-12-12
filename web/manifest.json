@@ -1,11 +1,11 @@
 {
-    "name": "who_fed_snoop",
-    "short_name": "who_fed_snoop",
+    "name": "Who Fed Snoop?",
+    "short_name": "Who Fed Snoop?",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FAF8F5",
+    "theme_color": "#D97706",
+    "description": "1-tap dog feeding tracker, daily treat jar, and instant partner notifier built for Keni, Ashley, and Snoop.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

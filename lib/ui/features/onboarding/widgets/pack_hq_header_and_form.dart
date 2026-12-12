@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/app_theme.dart';
+import '../../../core/snoop_art.dart';
 import '../../../core/snoop_mascot.dart';
 
 /// Header card displayed at the top of Pack HQ showing pet name and household join code.
@@ -16,63 +17,65 @@ class PackHqHeaderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: AppTheme.comicCardDecoration(
-        color: AppTheme.creamCard,
+      decoration: palette.comicCardDecoration(
+        color: palette.cardSurface,
         borderRadius: 20,
         shadowOffset: 3,
       ),
       child: Row(
         children: <Widget>[
-          const SnoopMiniAvatar(size: 44),
+          const SnoopMiniAvatar(
+            size: 46,
+            isHappy: true,
+            mood: SnoopMood.packHq,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: <Widget>[
-                    Flexible(
-                      child: Text(
-                        "🐾 $petName's Pack HQ",
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w900,
-                          color: AppTheme.inkDark,
-                        ),
+                    Text(
+                      "🐾 $petName's Pack HQ",
+                      style: AppTheme.displayStyle(
+                        fontSize: 19,
+                        color: palette.inkPrimary,
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 2,
                       ),
-                      decoration: AppTheme.comicPillDecoration(
-                        color: AppTheme.snoopCollarGold,
+                      decoration: palette.comicPillDecoration(
+                        color: palette.collarGold,
+                        borderColor: palette.strongBorderColor,
                         borderWidth: 1.5,
                       ),
                       child: Text(
                         'CODE: $joinCode',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w900,
-                          color: AppTheme.snoopCoatBlack,
+                        style: AppTheme.displayStyle(
+                          fontSize: 10.5,
+                          color: palette.onCollarGold,
                         ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 3),
-                const Text(
+                Text(
                   'Manage the humans responsible for all 90 lbs of floof',
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: AppTheme.inkMuted,
+                    color: palette.inkMuted,
                   ),
                 ),
               ],
@@ -155,6 +158,7 @@ class PackHqSetupFormCard extends StatelessWidget {
   }
 
   InputDecoration _comicInputDecoration({
+    required SnoopPalette palette,
     required String labelText,
     String? hintText,
     required IconData prefixIcon,
@@ -163,34 +167,35 @@ class PackHqSetupFormCard extends StatelessWidget {
       labelText: labelText,
       hintText: hintText,
       counterText: '',
-      prefixIcon: Icon(prefixIcon, color: AppTheme.snoopCoatBlack),
+      prefixIcon: Icon(prefixIcon, color: palette.inkPrimary),
       filled: true,
-      fillColor: Colors.white,
-      labelStyle: const TextStyle(
-        color: AppTheme.inkMuted,
+      fillColor: palette.inputFill,
+      labelStyle: TextStyle(
+        color: palette.inkMuted,
         fontWeight: FontWeight.w700,
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: AppTheme.inkDark, width: 2),
+        borderSide: BorderSide(color: palette.borderColor, width: 2),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: AppTheme.hungryPrimary, width: 2.5),
+        borderSide: BorderSide(color: palette.hungryPrimary, width: 2.5),
       ),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: AppTheme.inkDark, width: 2),
+        borderSide: BorderSide(color: palette.borderColor, width: 2),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: AppTheme.comicCardDecoration(
-        color: AppTheme.creamCard,
+      decoration: palette.comicCardDecoration(
+        color: palette.cardSurface,
         borderRadius: 22,
         shadowOffset: 4,
       ),
@@ -225,8 +230,12 @@ class PackHqSetupFormCard extends StatelessWidget {
             controller: nameController,
             enabled: !isSubmitting,
             maxLength: maxMemberNameLength,
-            style: const TextStyle(fontWeight: FontWeight.w700),
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: palette.inkPrimary,
+            ),
             decoration: _comicInputDecoration(
+              palette: palette,
               labelText: 'Your Name (e.g. Keni or Ashley)',
               prefixIcon: Icons.person_outline,
             ),
@@ -239,11 +248,13 @@ class PackHqSetupFormCard extends StatelessWidget {
               enabled: !isSubmitting,
               maxLength: joinCodeLength,
               textCapitalization: TextCapitalization.characters,
-              style: const TextStyle(
+              style: TextStyle(
                 fontWeight: FontWeight.w800,
                 letterSpacing: 1.2,
+                color: palette.inkPrimary,
               ),
               decoration: _comicInputDecoration(
+                palette: palette,
                 labelText: '6-Character Household Code',
                 hintText: 'SNOOP4',
                 prefixIcon: Icons.tag,
@@ -255,8 +266,12 @@ class PackHqSetupFormCard extends StatelessWidget {
               controller: petNameController,
               enabled: !isSubmitting,
               maxLength: maxPetNameLength,
-              style: const TextStyle(fontWeight: FontWeight.w700),
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: palette.inkPrimary,
+              ),
               decoration: _comicInputDecoration(
+                palette: palette,
                 labelText: "Dog's Name",
                 hintText: 'Snoop',
                 prefixIcon: Icons.pets_outlined,
@@ -267,16 +282,17 @@ class PackHqSetupFormCard extends StatelessWidget {
             Container(
               key: errorBannerKey,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: AppTheme.comicCardDecoration(
-                color: AppTheme.snoopTonguePink.withValues(alpha: 0.18),
+              decoration: palette.comicCardDecoration(
+                color: palette.alertSurface,
+                borderColor: palette.alertAccent,
                 borderRadius: 12,
                 borderWidth: 1.5,
                 shadowOffset: 2,
               ),
               child: Text(
                 localError!,
-                style: const TextStyle(
-                  color: AppTheme.inkDark,
+                style: TextStyle(
+                  color: palette.inkPrimary,
                   fontWeight: FontWeight.w700,
                   fontSize: 13,
                 ),
@@ -291,19 +307,22 @@ class PackHqSetupFormCard extends StatelessWidget {
               isJoinMode ? Icons.group_add_outlined : Icons.add_home_outlined,
             ),
             style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.hungryPrimary,
-              foregroundColor: Colors.white,
+              backgroundColor: palette.hungryPrimary,
+              foregroundColor: palette.onHungryPrimary,
               padding: const EdgeInsets.symmetric(vertical: 15),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: AppTheme.inkDark, width: 2),
+                side: BorderSide(color: palette.strongBorderColor, width: 2),
               ),
             ),
             label: Text(
               isSubmitting
                   ? (isJoinMode ? 'Joining...' : 'Creating...')
                   : (isJoinMode ? 'Join Household' : 'Create Household'),
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+              style: AppTheme.displayStyle(
+                fontSize: 16,
+                color: palette.onHungryPrimary,
+              ),
             ),
           ),
         ],

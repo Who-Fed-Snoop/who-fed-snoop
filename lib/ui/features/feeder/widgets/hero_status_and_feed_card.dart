@@ -4,10 +4,14 @@ import '../../../../domain/models/feeding_event.dart';
 import '../../../../domain/models/household.dart';
 import '../../../../domain/models/meal_window.dart';
 import '../../../core/app_theme.dart';
+import '../../../core/comic_pressable.dart';
+import '../../../core/snoop_art.dart';
 import '../../../core/snoop_mascot.dart';
 import '../view_models/feeder_view_model.dart';
+import 'today_meal_dots_strip.dart';
 
-/// Primary hero card showing the active meal window, Snoop's state, and 1-tap feed CTA.
+/// Primary hero card showing the active meal window, today's meal-dots strip,
+/// Snoop's state, and 1-tap feed CTA.
 class HeroStatusAndFeedCard extends StatelessWidget {
   const HeroStatusAndFeedCard({
     super.key,
@@ -19,6 +23,9 @@ class HeroStatusAndFeedCard extends StatelessWidget {
     required this.isCompactHeight,
     required this.activeMemberName,
     this.yesterdayLogicalDate,
+    this.mood,
+    this.quoteText,
+    this.celebrationTick = 0,
     required this.onTapFeed,
     required this.onTapExtraMeal,
     required this.onOpenSchedule,
@@ -36,6 +43,9 @@ class HeroStatusAndFeedCard extends StatelessWidget {
   final bool isCompactHeight;
   final String activeMemberName;
   final String? yesterdayLogicalDate;
+  final SnoopMood? mood;
+  final String? quoteText;
+  final int celebrationTick;
   final VoidCallback onTapFeed;
   final VoidCallback onTapExtraMeal;
   final VoidCallback onOpenSchedule;
@@ -52,7 +62,8 @@ class HeroStatusAndFeedCard extends StatelessWidget {
     return 'Last fed: $label by ${last.fedByName} on ${last.windowDate} at $timeStr';
   }
 
-  Widget _buildHeaderRow(Color accentColor) {
+  Widget _buildHeaderRow(BuildContext context, Color accentColor) {
+    final palette = context.snoopPalette;
     final nextResetStr = FeederViewModel.formatTimeOfDay(
       window.nextTransitionTime,
     );
@@ -73,17 +84,16 @@ class HeroStatusAndFeedCard extends StatelessWidget {
             horizontal: 12,
             vertical: isCompactHeight ? 3 : 5,
           ),
-          decoration: AppTheme.comicPillDecoration(
-            color: accentColor.withValues(alpha: 0.18),
-            borderColor: AppTheme.inkDark,
+          decoration: palette.comicPillDecoration(
+            color: accentColor.withValues(alpha: palette.isDark ? 0.24 : 0.18),
+            borderColor: palette.borderColor,
             borderWidth: 1.8,
           ),
           child: Text(
             '${window.emoji} ${window.label.toUpperCase()} WINDOW',
-            style: TextStyle(
-              color: AppTheme.inkDark,
-              fontWeight: FontWeight.w900,
+            style: AppTheme.displayStyle(
               fontSize: labelSize,
+              color: palette.inkPrimary,
               letterSpacing: 0.5,
             ),
           ),
@@ -96,14 +106,14 @@ class HeroStatusAndFeedCard extends StatelessWidget {
             Container(
               padding: pillPadding,
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.75),
+                color: palette.cardSurface.withValues(alpha: 0.85),
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: Colors.black12),
+                border: Border.all(color: palette.borderColor.withValues(alpha: 0.35)),
               ),
               child: Text(
                 '⏰ Resets at $nextResetStr',
                 style: TextStyle(
-                  color: AppTheme.inkMuted,
+                  color: palette.inkMuted,
                   fontSize: labelSize,
                   fontWeight: FontWeight.w700,
                 ),
@@ -121,17 +131,16 @@ class HeroStatusAndFeedCard extends StatelessWidget {
                     widthFactor: 1.0,
                     child: Container(
                       padding: pillPadding,
-                      decoration: AppTheme.comicPillDecoration(
-                        color: Colors.white,
-                        borderColor: AppTheme.inkDark,
+                      decoration: palette.comicPillDecoration(
+                        color: palette.cardSurface,
+                        borderColor: palette.borderColor,
                         borderWidth: 1.6,
                       ),
                       child: Text(
                         '⚙️ Schedule',
-                        style: TextStyle(
-                          color: AppTheme.inkDark,
+                        style: AppTheme.displayStyle(
                           fontSize: labelSize,
-                          fontWeight: FontWeight.w900,
+                          color: palette.inkPrimary,
                         ),
                       ),
                     ),
@@ -145,13 +154,13 @@ class HeroStatusAndFeedCard extends StatelessWidget {
     );
   }
 
-  List<Widget> _buildFedSection(FeedingEvent feeding) {
-    final headlineStyle = TextStyle(
+  List<Widget> _buildFedSection(BuildContext context, FeedingEvent feeding) {
+    final palette = context.snoopPalette;
+    final headlineStyle = AppTheme.displayStyle(
       fontSize: isCompactHeight ? 21 : 26,
-      fontWeight: FontWeight.w900,
       letterSpacing: -0.4,
       height: 1.15,
-      color: AppTheme.inkDark,
+      color: palette.inkPrimary,
     );
 
     return <Widget>[
@@ -168,7 +177,7 @@ class HeroStatusAndFeedCard extends StatelessWidget {
           fontSize: isCompactHeight ? 12.5 : 14.5,
           height: 1.3,
           fontWeight: FontWeight.w700,
-          color: AppTheme.inkMuted,
+          color: palette.inkMuted,
         ),
       ),
       SizedBox(height: isCompactHeight ? 6 : 14),
@@ -180,21 +189,23 @@ class HeroStatusAndFeedCard extends StatelessWidget {
           fit: BoxFit.scaleDown,
           child: Text(
             'ALREADY FED (${feeding.fedByName.toUpperCase()})',
-            style: const TextStyle(
-              fontWeight: FontWeight.w900,
+            style: AppTheme.displayStyle(
+              fontSize: 15,
               letterSpacing: 0.5,
             ),
           ),
         ),
         style: FilledButton.styleFrom(
           visualDensity: isCompactHeight ? VisualDensity.compact : VisualDensity.standard,
+          disabledBackgroundColor: palette.fedPrimary.withValues(alpha: 0.2),
+          disabledForegroundColor: palette.inkPrimary,
           padding: EdgeInsets.symmetric(
             vertical: isCompactHeight ? 10 : 16,
             horizontal: 16,
           ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: AppTheme.inkDark, width: 2),
+            side: BorderSide(color: palette.borderColor, width: 2),
           ),
         ),
       ),
@@ -206,7 +217,7 @@ class HeroStatusAndFeedCard extends StatelessWidget {
           tapTargetSize: MaterialTapTargetSize.padded,
           padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
           minimumSize: const Size(48, 44),
-          foregroundColor: AppTheme.inkDark,
+          foregroundColor: palette.inkPrimary,
         ),
         child: FittedBox(
           fit: BoxFit.scaleDown,
@@ -224,7 +235,8 @@ class HeroStatusAndFeedCard extends StatelessWidget {
     ];
   }
 
-  List<Widget> _buildHungrySection() {
+  List<Widget> _buildHungrySection(BuildContext context) {
+    final palette = context.snoopPalette;
     final petName = household.petName;
     final subtitle = household.lastFeeding != null
         ? _formatLastFedSubtitle(household.lastFeeding!)
@@ -234,12 +246,11 @@ class HeroStatusAndFeedCard extends StatelessWidget {
       Text(
         '$petName needs ${window.label}',
         textAlign: TextAlign.center,
-        style: TextStyle(
+        style: AppTheme.displayStyle(
           fontSize: isCompactHeight ? 21 : 26,
-          fontWeight: FontWeight.w900,
           letterSpacing: -0.4,
           height: 1.15,
-          color: AppTheme.inkDark,
+          color: palette.inkPrimary,
         ),
       ),
       SizedBox(height: isCompactHeight ? 2 : 6),
@@ -250,53 +261,50 @@ class HeroStatusAndFeedCard extends StatelessWidget {
           fontSize: isCompactHeight ? 12.5 : 14.5,
           height: 1.3,
           fontWeight: FontWeight.w600,
-          color: AppTheme.inkMuted,
+          color: palette.inkMuted,
         ),
       ),
       SizedBox(height: isCompactHeight ? 8 : 16),
-      Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: const <BoxShadow>[
-            BoxShadow(
-              color: AppTheme.inkDark,
-              offset: Offset(0, 4),
-              blurRadius: 0,
-            ),
-          ],
+      ComicPressable(
+        key: feedButtonKey,
+        onTap: isLoggingMeal ? null : onTapFeed,
+        enabled: !isLoggingMeal,
+        hapticKind: ComicHapticKind.medium,
+        color: palette.hungryPrimary,
+        borderColor: palette.strongBorderColor,
+        borderRadius: 18,
+        borderWidth: 2.5,
+        shadowOffset: 4,
+        padding: EdgeInsets.symmetric(
+          vertical: isCompactHeight ? 12 : 18,
+          horizontal: 16,
         ),
-        child: FilledButton.icon(
-          key: feedButtonKey,
-          onPressed: isLoggingMeal ? null : onTapFeed,
-          icon: Icon(
-            isLoggingMeal ? Icons.hourglass_top : Icons.pets,
-            size: isCompactHeight ? 20 : 24,
-          ),
-          label: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              isLoggingMeal
-                  ? 'LOGGING ${window.label.toUpperCase()}...'
-                  : 'I FED ${petName.toUpperCase()} ${window.label.toUpperCase()}',
-              style: TextStyle(
-                fontSize: isCompactHeight ? 16 : 17.5,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 0.5,
+        semanticLabel: 'I fed $petName ${window.label}',
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            Icon(
+              isLoggingMeal ? Icons.hourglass_top : Icons.pets,
+              size: isCompactHeight ? 20 : 24,
+              color: palette.onHungryPrimary,
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  isLoggingMeal
+                      ? 'LOGGING ${window.label.toUpperCase()}...'
+                      : 'I FED ${petName.toUpperCase()} ${window.label.toUpperCase()}',
+                  style: AppTheme.displayStyle(
+                    fontSize: isCompactHeight ? 16 : 17.5,
+                    color: palette.onHungryPrimary,
+                    letterSpacing: 0.5,
+                  ),
+                ),
               ),
             ),
-          ),
-          style: FilledButton.styleFrom(
-            backgroundColor: AppTheme.hungryPrimary,
-            foregroundColor: Colors.white,
-            padding: EdgeInsets.symmetric(
-              vertical: isCompactHeight ? 12 : 18,
-              horizontal: 16,
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: const BorderSide(color: AppTheme.inkDark, width: 2.5),
-            ),
-          ),
+          ],
         ),
       ),
       SizedBox(height: isCompactHeight ? 4 : 8),
@@ -306,7 +314,7 @@ class HeroStatusAndFeedCard extends StatelessWidget {
         style: TextStyle(
           fontSize: isCompactHeight ? 11 : 12.5,
           fontWeight: FontWeight.w700,
-          color: AppTheme.inkMuted,
+          color: palette.inkMuted,
         ),
       ),
     ];
@@ -314,17 +322,18 @@ class HeroStatusAndFeedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final surfaceColor = isFed ? AppTheme.fedSurface : AppTheme.hungrySurface;
-    final accentColor = isFed ? AppTheme.fedPrimary : AppTheme.hungryPrimary;
+    final palette = context.snoopPalette;
+    final surfaceColor = isFed ? palette.fedSurface : palette.hungrySurface;
+    final accentColor = isFed ? palette.fedPrimary : palette.hungryPrimary;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
       padding: isCompactHeight
           ? const EdgeInsets.symmetric(horizontal: 16, vertical: 10)
           : const EdgeInsets.all(20),
-      decoration: AppTheme.comicCardDecoration(
+      decoration: palette.comicCardDecoration(
         color: surfaceColor,
-        borderColor: AppTheme.inkDark,
+        borderColor: palette.borderColor,
         borderRadius: 24,
         borderWidth: 2.5,
         shadowOffset: 4,
@@ -332,20 +341,29 @@ class HeroStatusAndFeedCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          _buildHeaderRow(accentColor),
-          SizedBox(height: isCompactHeight ? 4 : 12),
+          _buildHeaderRow(context, accentColor),
+          SizedBox(height: isCompactHeight ? 4 : 8),
+          TodayMealDotsStrip(
+            household: household,
+            activeWindow: window,
+            isCompact: isCompactHeight,
+          ),
+          SizedBox(height: isCompactHeight ? 4 : 10),
           SnoopMascotIllustration(
             isFed: isFed,
             mealLabel: window.label,
             petName: household.petName,
             fedByName: currentFeeding?.fedByName,
             compact: isCompactHeight,
+            mood: mood,
+            quoteText: quoteText,
+            celebrationTick: celebrationTick,
           ),
           SizedBox(height: isCompactHeight ? 4 : 12),
           if (currentFeeding != null)
-            ..._buildFedSection(currentFeeding!)
+            ..._buildFedSection(context, currentFeeding!)
           else
-            ..._buildHungrySection(),
+            ..._buildHungrySection(context),
         ],
       ),
     );

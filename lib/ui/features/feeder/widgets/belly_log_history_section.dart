@@ -78,6 +78,7 @@ class _RecentHistorySectionState extends State<RecentHistorySection> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     final entries = _filteredEntries();
     final groupedByDate = <String, List<_BellyLogEntry>>{};
     for (final entry in entries) {
@@ -130,11 +131,11 @@ class _RecentHistorySectionState extends State<RecentHistorySection> {
           key: RecentHistorySection.toggleButtonKey,
           onPressed: widget.onToggleExpanded,
           style: OutlinedButton.styleFrom(
-            backgroundColor: AppTheme.creamCard,
-            foregroundColor: AppTheme.inkDark,
+            backgroundColor: palette.cardSurface,
+            foregroundColor: palette.inkPrimary,
             tapTargetSize: MaterialTapTargetSize.padded,
             minimumSize: const Size(0, 48),
-            side: const BorderSide(color: AppTheme.inkDark, width: 2),
+            side: BorderSide(color: palette.borderColor, width: 2),
             padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
@@ -145,7 +146,10 @@ class _RecentHistorySectionState extends State<RecentHistorySection> {
             widget.isExpanded
                 ? "Hide ${widget.petName}'s 7-Day Belly Log"
                 : "Show ${widget.petName}'s 7-Day Belly Log",
-            style: const TextStyle(fontWeight: FontWeight.w900),
+            style: AppTheme.displayStyle(
+              fontSize: 14,
+              color: palette.inkPrimary,
+            ),
           ),
         ),
         if (widget.isExpanded) ...<Widget>[
@@ -169,8 +173,8 @@ class _RecentHistorySectionState extends State<RecentHistorySection> {
             Container(
               key: RecentHistorySection.loadingCardKey,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-              decoration: AppTheme.comicCardDecoration(
-                color: AppTheme.creamCard,
+              decoration: palette.comicCardDecoration(
+                color: palette.cardSurface,
                 borderRadius: 16,
                 borderWidth: 2,
                 shadowOffset: 2,
@@ -178,19 +182,19 @@ class _RecentHistorySectionState extends State<RecentHistorySection> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: <Widget>[
-                  const Icon(
+                  Icon(
                     Icons.hourglass_top,
                     size: 18,
-                    color: AppTheme.inkMuted,
+                    color: palette.inkMuted,
                   ),
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
                       "Loading ${widget.petName}'s 7-day Belly Log...",
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.w800,
-                        color: AppTheme.inkDark,
+                        color: palette.inkPrimary,
                       ),
                     ),
                   ),
@@ -203,7 +207,10 @@ class _RecentHistorySectionState extends State<RecentHistorySection> {
               child: Text(
                 emptyMessage,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: palette.inkMuted,
+                ),
               ),
             )
           else
@@ -218,10 +225,9 @@ class _RecentHistorySectionState extends State<RecentHistorySection> {
                   children: <Widget>[
                     Text(
                       _formatDateHeader(date),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 12.5,
-                        color: AppTheme.inkDark,
+                      style: AppTheme.displayStyle(
+                        fontSize: 13,
+                        color: palette.inkPrimary,
                       ),
                     ),
                     Text(
@@ -230,10 +236,10 @@ class _RecentHistorySectionState extends State<RecentHistorySection> {
                         treats: treatUnitsByDate[date] ?? 0,
                         kcal: treatCaloriesByDate[date] ?? 0,
                       ),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 11.5,
-                        color: AppTheme.inkMuted,
+                        color: palette.inkMuted,
                       ),
                     ),
                   ],
@@ -284,9 +290,10 @@ class _HistoryCardShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      decoration: AppTheme.comicCardDecoration(
+      decoration: palette.comicCardDecoration(
         color: backgroundColor,
         borderRadius: 16,
         borderWidth: 2,
@@ -296,16 +303,16 @@ class _HistoryCardShell extends StatelessWidget {
         leading: leading,
         title: Text(
           title,
-          style: const TextStyle(
-            fontWeight: FontWeight.w900,
-            color: AppTheme.inkDark,
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            color: palette.inkPrimary,
           ),
         ),
         subtitle: Text(
           subtitle,
-          style: const TextStyle(
+          style: TextStyle(
             fontWeight: FontWeight.w600,
-            color: AppTheme.inkMuted,
+            color: palette.inkMuted,
           ),
         ),
       ),
@@ -321,8 +328,9 @@ class _MealHistoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return _HistoryCardShell(
-      backgroundColor: AppTheme.creamCard,
+      backgroundColor: palette.cardSurface,
       leading: Stack(
         clipBehavior: Clip.none,
         children: <Widget>[
@@ -333,9 +341,9 @@ class _MealHistoryCard extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.all(2),
               decoration: BoxDecoration(
-                color: AppTheme.snoopCollarGold,
+                color: palette.collarGold,
                 shape: BoxShape.circle,
-                border: Border.all(color: AppTheme.inkDark, width: 1.5),
+                border: Border.all(color: palette.strongBorderColor, width: 1.5),
               ),
               child: Text(
                 event.effectiveEmoji,
@@ -360,20 +368,21 @@ class _TreatHistoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     final qtyPrefix = treat.quantity > 1 ? '${treat.quantity}x ' : '';
     final trimmedNote = treat.note?.trim();
     final noteSuffix = (trimmedNote != null && trimmedNote.isNotEmpty) ? ' • “$trimmedNote”' : '';
 
     return _HistoryCardShell(
-      backgroundColor: Colors.white,
+      backgroundColor: palette.subtleSurface,
       leading: Container(
         width: 38,
         height: 38,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: AppTheme.snoopCollarGold.withValues(alpha: 0.25),
+          color: palette.collarGold.withValues(alpha: 0.28),
           shape: BoxShape.circle,
-          border: Border.all(color: AppTheme.inkDark, width: 1.8),
+          border: Border.all(color: palette.borderColor, width: 1.8),
         ),
         child: Text(treat.emoji, style: const TextStyle(fontSize: 18)),
       ),

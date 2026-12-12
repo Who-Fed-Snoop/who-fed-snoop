@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- App Launcher & Splash Palette -->
+    <color name="ic_launcher_bg">#FBBF24</color>
+    <color name="splash_bg">#FAF8F5</color>
+
     <!-- Hungry / Needs Meal (Warm Amber Neo-Brutalist Light) -->
     <color name="widget_bg_hungry">#FFFBEB</color>
     <color name="widget_border_hungry">#F59E0B</color>

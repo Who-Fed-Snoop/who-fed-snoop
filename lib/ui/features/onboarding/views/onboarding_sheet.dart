@@ -4,25 +4,31 @@ import 'package:flutter/services.dart';
 import '../../../../data/repositories/household_state_policy.dart';
 import '../../../../domain/models/deep_link_route.dart';
 import '../../../core/app_theme.dart';
+import '../../../core/snoop_mascot.dart';
 import '../../feeder/view_models/feeder_view_model.dart';
+import '../../feeder/widgets/home_widget_preview_card.dart';
 import '../../settings/views/household_settings_sheet.dart';
+import '../widgets/pack_hq_appearance_card.dart';
 import '../widgets/pack_hq_header_and_form.dart';
 import '../widgets/pack_hq_info_cards.dart';
 import '../widgets/scoop_holder_card.dart';
 
+export '../widgets/pack_hq_appearance_card.dart' show PackHqAppearanceCard;
 export '../widgets/pack_hq_header_and_form.dart' show PackHqHeaderCard, PackHqSetupFormCard;
 export '../widgets/pack_hq_info_cards.dart'
     show PackHqSmartLinksSection, ScheduleAndTreatGoalCard, SmartPassCard;
 export '../widgets/scoop_holder_card.dart' show CustomScoopHolderDialog, ScoopHolderCard;
 
-/// Modal bottom sheet allowing Keni or Ashley to configure meal schedules & treat goals,
-/// switch the device Scoop Holder, create/join a household, or copy Smart Links.
+/// Modal bottom sheet ("Pack HQ") allowing Keni or Ashley to configure meal schedules &
+/// treat goals, switch theme appearance, choose device Scoop Holder, inspect SNOOP-CAM,
+/// create/join a household, or copy Smart Links.
 class OnboardingSheet extends StatefulWidget {
   const OnboardingSheet({super.key, required this.viewModel});
 
   final FeederViewModel viewModel;
 
   static const Key sheetKey = ValueKey<String>('onboarding_sheet');
+  static const Key appearanceCardKey = PackHqAppearanceCard.cardKey;
   static const Key scoopHolderCardKey = ScoopHolderCard.cardKey;
   static const Key keniPersonaChipKey = ScoopHolderCard.keniChipKey;
   static const Key ashleyPersonaChipKey = ScoopHolderCard.ashleyChipKey;
@@ -237,6 +243,7 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
   }
 
   Future<void> _copyLink(String label, Uri uri) async {
+    HapticFeedback.selectionClick();
     try {
       await Clipboard.setData(ClipboardData(text: uri.toString()));
       if (mounted) {
@@ -254,6 +261,7 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return ListenableBuilder(
       listenable: widget.viewModel,
       builder: (context, _) {
@@ -263,84 +271,102 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
         final joinCode = household?.joinCode ?? 'SNOOP4';
         final householdId = household?.id ?? 'household_snoop_01';
 
-        return Container(
-          key: OnboardingSheet.sheetKey,
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.92,
-          ),
-          decoration: const BoxDecoration(
-            color: AppTheme.pageBackground,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-            border: Border(
-              top: BorderSide(color: AppTheme.inkDark, width: 3),
-              left: BorderSide(color: AppTheme.inkDark, width: 3),
-              right: BorderSide(color: AppTheme.inkDark, width: 3),
+        return Center(
+          heightFactor: 1.0,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 520,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.92,
             ),
-          ),
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 12,
-            bottom: MediaQuery.viewInsetsOf(context).bottom + 24,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Center(
-                  child: Container(
-                    width: 52,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: AppTheme.snoopCurlHighlight,
-                      borderRadius: BorderRadius.circular(999),
+            child: Container(
+              key: OnboardingSheet.sheetKey,
+              decoration: BoxDecoration(
+                color: palette.pageBackground,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                border: Border(
+                  top: BorderSide(color: palette.borderColor, width: 3),
+                  left: BorderSide(color: palette.borderColor, width: 3),
+                  right: BorderSide(color: palette.borderColor, width: 3),
+                ),
+              ),
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 12,
+                bottom: MediaQuery.viewInsetsOf(context).bottom + 24,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Center(
+                      child: Container(
+                        width: 52,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: palette.dragHandleColor,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 16),
+                    PackHqHeaderCard(petName: petName, joinCode: joinCode),
+                    const SizedBox(height: 14),
+                    ScoopHolderCard(
+                      viewModel: widget.viewModel,
+                      enabled: !_isSubmitting,
+                      errorMessage: _scoopHolderError,
+                      onSelectMember: _selectScoopHolder,
+                      onCustomName: _openCustomScoopHolderDialog,
+                      onSimulatePartner: _simulatePartner,
+                    ),
+                    const SizedBox(height: 14),
+                    ScheduleAndTreatGoalCard(
+                      cardKey: OnboardingSheet.scheduleSettingsCardKey,
+                      buttonKey: OnboardingSheet.openScheduleSettingsButtonKey,
+                      schedule: widget.viewModel.schedule,
+                      dailyTreatLimit: widget.viewModel.dailyTreatLimit,
+                      enabled: !_isSubmitting,
+                      onConfigure: () => _openScheduleSettings(context, petName),
+                    ),
+                    const SizedBox(height: 16),
+                    PackHqSetupFormCard(
+                      isJoinMode: _isJoinMode,
+                      isSubmitting: _isSubmitting,
+                      localError: _localError,
+                      nameController: _nameController,
+                      codeController: _codeController,
+                      petNameController: _petNameController,
+                      onModeChanged: (isJoin) => setState(() {
+                        _isJoinMode = isJoin;
+                        _localError = null;
+                      }),
+                      onSubmit: _submit,
+                    ),
+                    const SizedBox(height: 16),
+                    const PackHqAppearanceCard(),
+                    if (widget.viewModel.widgetSnapshot != null) ...<Widget>[
+                      const SizedBox(height: 14),
+                      HomeWidgetPreviewCard(
+                        snapshot: widget.viewModel.widgetSnapshot,
+                        isLoggingMeal: widget.viewModel.isLoggingMeal,
+                        onTapFeed: () => widget.viewModel.markPetFed(),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    const SnoopTraitBadges(),
+                    const SizedBox(height: 18),
+                    PackHqSmartLinksSection(
+                      joinUri: WhofedsnoopDeepLink.buildJoinUri(joinCode),
+                      nfcTapUri: WhofedsnoopDeepLink.buildNfcTapUri(householdId),
+                      sitterUri: WhofedsnoopDeepLink.buildSitterPassUri(joinCode),
+                      copiedBannerMessage: _copiedLinkMessage,
+                      onCopyLink: _copyLink,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                PackHqHeaderCard(petName: petName, joinCode: joinCode),
-                const SizedBox(height: 14),
-                ScoopHolderCard(
-                  viewModel: widget.viewModel,
-                  enabled: !_isSubmitting,
-                  errorMessage: _scoopHolderError,
-                  onSelectMember: _selectScoopHolder,
-                  onCustomName: _openCustomScoopHolderDialog,
-                  onSimulatePartner: _simulatePartner,
-                ),
-                const SizedBox(height: 14),
-                ScheduleAndTreatGoalCard(
-                  cardKey: OnboardingSheet.scheduleSettingsCardKey,
-                  buttonKey: OnboardingSheet.openScheduleSettingsButtonKey,
-                  schedule: widget.viewModel.schedule,
-                  dailyTreatLimit: widget.viewModel.dailyTreatLimit,
-                  enabled: !_isSubmitting,
-                  onConfigure: () => _openScheduleSettings(context, petName),
-                ),
-                const SizedBox(height: 16),
-                PackHqSetupFormCard(
-                  isJoinMode: _isJoinMode,
-                  isSubmitting: _isSubmitting,
-                  localError: _localError,
-                  nameController: _nameController,
-                  codeController: _codeController,
-                  petNameController: _petNameController,
-                  onModeChanged: (isJoin) => setState(() {
-                    _isJoinMode = isJoin;
-                    _localError = null;
-                  }),
-                  onSubmit: _submit,
-                ),
-                const SizedBox(height: 20),
-                PackHqSmartLinksSection(
-                  joinUri: WhofedsnoopDeepLink.buildJoinUri(joinCode),
-                  nfcTapUri: WhofedsnoopDeepLink.buildNfcTapUri(householdId),
-                  sitterUri: WhofedsnoopDeepLink.buildSitterPassUri(joinCode),
-                  copiedBannerMessage: _copiedLinkMessage,
-                  onCopyLink: _copyLink,
-                ),
-              ],
+              ),
             ),
           ),
         );

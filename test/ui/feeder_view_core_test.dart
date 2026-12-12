@@ -180,11 +180,9 @@ void main() {
       await tester.pumpWidget(WhoFedSnoopApp(viewModel: viewModel));
       await tester.pumpAndSettle();
 
-      // Verify SnoopTraitBadges render all three personality pills
-      expect(find.byType(SnoopTraitBadges), findsOneWidget);
-      expect(find.textContaining('90 lb Black Labradoodle'), findsWidgets);
-      expect(find.textContaining('100% Handsome'), findsOneWidget);
-      expect(find.textContaining('Professional Goofball'), findsOneWidget);
+      // Main FeederView leads directly with HeroStatusAndFeedCard (traits moved to Pack HQ)
+      expect(find.byType(SnoopTraitBadges), findsNothing);
+      expect(find.byType(HeroStatusAndFeedCard), findsOneWidget);
 
       // Verify SnoopMascotIllustration renders in hungry state
       final hungryMascot = tester.widget<SnoopMascotIllustration>(
@@ -209,12 +207,17 @@ void main() {
       expect(fedMascot.fedByName, equals('Keni'));
       expect(find.textContaining('90 lbs of pure happiness!'), findsOneWidget);
 
-      // Open OnboardingSheet from the AppBar Pack pill and verify no overflow
+      // Open OnboardingSheet from the AppBar Pack pill and verify traits, preview & no overflow
       await tester.tap(find.text('Pack: SNOOP4'));
       await tester.pumpAndSettle();
 
       expect(find.byType(OnboardingSheet), findsOneWidget);
       expect(find.text("🐾 Snoop's Pack HQ"), findsOneWidget);
+      expect(find.byType(SnoopTraitBadges), findsOneWidget);
+      expect(find.textContaining('90 lb Black Labradoodle'), findsWidgets);
+      expect(find.textContaining('100% Handsome'), findsOneWidget);
+      expect(find.textContaining('Professional Goofball'), findsOneWidget);
+      expect(find.byType(HomeWidgetPreviewCard), findsOneWidget);
       expect(find.text('Partner Invite Link'), findsOneWidget);
       expect(find.text('NFC Food-Bin Sticker URL'), findsOneWidget);
       expect(find.text('Dog Sitter Web Pass'), findsOneWidget);

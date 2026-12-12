@@ -10,6 +10,7 @@ import 'data/repositories/firestore_household_repository.dart';
 import 'data/repositories/household_repository.dart';
 import 'data/repositories/household_state_policy.dart';
 import 'data/services/scoop_holder_store.dart';
+import 'data/services/theme_mode_store.dart';
 import 'data/services/widget_sync_service.dart';
 import 'firebase_options.dart';
 import 'ui/core/app_theme.dart';
@@ -47,13 +48,17 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   ScoopHolderStore scoopHolderStore;
+  ThemeModeStore themeModeStore;
   try {
     final prefs = await SharedPreferences.getInstance();
     scoopHolderStore = SharedPreferencesScoopHolderStore(prefs);
+    themeModeStore = SharedPreferencesThemeModeStore(prefs);
   } on Object {
     scoopHolderStore = InMemoryScoopHolderStore();
+    themeModeStore = InMemoryThemeModeStore();
   }
 
+  final themeModeController = ThemeModeController(themeModeStore);
   final savedMemberName = scoopHolderStore.getMemberName();
   final savedMemberUid = scoopHolderStore.getMemberUid();
 
@@ -114,7 +119,12 @@ Future<void> main() async {
     onDeepLinkReceived: viewModel.handleIncomingUri,
   );
 
-  runApp(WhoFedSnoopApp(viewModel: viewModel));
+  runApp(
+    WhoFedSnoopApp(
+      viewModel: viewModel,
+      themeModeController: themeModeController,
+    ),
+  );
 
   if (initialUri != null) {
     unawaited(viewModel.handleIncomingUri(initialUri));
@@ -122,15 +132,26 @@ Future<void> main() async {
 }
 
 class WhoFedSnoopApp extends StatefulWidget {
-  const WhoFedSnoopApp({super.key, required this.viewModel});
+  const WhoFedSnoopApp({
+    super.key,
+    required this.viewModel,
+    this.themeModeController,
+  });
 
   final FeederViewModel viewModel;
+  final ThemeModeController? themeModeController;
 
   @override
   State<WhoFedSnoopApp> createState() => _WhoFedSnoopAppState();
 }
 
 class _WhoFedSnoopAppState extends State<WhoFedSnoopApp> with WidgetsBindingObserver {
+  ThemeModeController? _ownedThemeController;
+
+  ThemeModeController get _themeController =>
+      widget.themeModeController ??
+      (_ownedThemeController ??= ThemeModeController(InMemoryThemeModeStore()));
+
   @override
   void initState() {
     super.initState();
@@ -145,12 +166,17 @@ class _WhoFedSnoopAppState extends State<WhoFedSnoopApp> with WidgetsBindingObse
       oldWidget.viewModel.cancelWindowTransitionTimer();
       widget.viewModel.ensureWindowTransitionTimer();
     }
+    if (oldWidget.themeModeController == null && widget.themeModeController != null) {
+      _ownedThemeController?.dispose();
+      _ownedThemeController = null;
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.viewModel.cancelWindowTransitionTimer();
+    _ownedThemeController?.dispose();
     super.dispose();
   }
 
@@ -163,11 +189,23 @@ class _WhoFedSnoopAppState extends State<WhoFedSnoopApp> with WidgetsBindingObse
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Who Fed Snoop?',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      home: FeederView(viewModel: widget.viewModel),
+    final controller = _themeController;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        return MaterialApp(
+          title: 'Who Fed Snoop?',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: controller.themeMode,
+          builder: (context, child) => ThemeModeScope(
+            notifier: controller,
+            child: child ?? const SizedBox.shrink(),
+          ),
+          home: FeederView(viewModel: widget.viewModel),
+        );
+      },
     );
   }
 }

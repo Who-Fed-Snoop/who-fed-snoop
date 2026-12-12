@@ -22,11 +22,12 @@ class CyclePreviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: AppTheme.comicCardDecoration(
-        color: AppTheme.snoopCoatBlack,
-        borderColor: AppTheme.snoopCollarGold,
+      decoration: palette.comicCardDecoration(
+        color: palette.darkCardSurface,
+        borderColor: palette.collarGold,
         borderRadius: 18,
         borderWidth: 2,
         shadowOffset: 3,
@@ -34,13 +35,12 @@ class CyclePreviewCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const Text(
+          Text(
             '🔄 LIVE 24-HOUR CYCLE PREVIEW',
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w900,
+            style: AppTheme.displayStyle(
+              fontSize: 11,
               letterSpacing: 0.6,
-              color: AppTheme.snoopCollarGold,
+              color: palette.collarGold,
             ),
           ),
           const SizedBox(height: 6),

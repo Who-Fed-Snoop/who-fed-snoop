@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../data/services/widget_sync_service.dart';
 import '../../../core/app_theme.dart';
+import '../../../core/comic_pressable.dart';
 import '../../../core/snoop_mascot.dart';
 
 /// Live preview of the Android Home Screen Widget synced via [WidgetSyncService].
@@ -22,11 +23,13 @@ class HomeWidgetPreviewCard extends StatelessWidget {
     final current = snapshot;
     if (current == null) return const SizedBox.shrink();
 
+    final palette = context.snoopPalette;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: AppTheme.comicCardDecoration(
-        color: AppTheme.snoopCoatBlack,
-        borderColor: AppTheme.snoopCollarGold,
+      decoration: palette.comicCardDecoration(
+        color: palette.darkCardSurface,
+        borderColor: palette.collarGold,
         borderRadius: 20,
         borderWidth: 2.5,
         shadowOffset: 4,
@@ -36,19 +39,18 @@ class HomeWidgetPreviewCard extends StatelessWidget {
         children: <Widget>[
           Row(
             children: <Widget>[
-              const Icon(
+              Icon(
                 Icons.widgets_outlined,
-                color: AppTheme.snoopCollarGold,
+                color: palette.collarGold,
                 size: 15,
               ),
               const SizedBox(width: 6),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'SNOOP-CAM • ANDROID HOME WIDGET PREVIEW',
-                  style: TextStyle(
-                    color: AppTheme.snoopCollarGold,
+                  style: AppTheme.displayStyle(
                     fontSize: 10.5,
-                    fontWeight: FontWeight.w900,
+                    color: palette.collarGold,
                     letterSpacing: 0.6,
                   ),
                 ),
@@ -56,7 +58,7 @@ class HomeWidgetPreviewCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
-                  color: AppTheme.snoopCurlHighlight,
+                  color: palette.darkCardSecondary,
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: const Text(
@@ -81,10 +83,9 @@ class HomeWidgetPreviewCard extends StatelessWidget {
                   children: <Widget>[
                     Text(
                       current.headline,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w900,
+                      style: AppTheme.displayStyle(
                         fontSize: 14,
+                        color: Colors.white,
                       ),
                     ),
                     const SizedBox(height: 1),
@@ -100,25 +101,34 @@ class HomeWidgetPreviewCard extends StatelessWidget {
                 ),
               ),
               if (!current.isFed)
-                FilledButton.icon(
-                  onPressed: isLoggingMeal ? null : onTapFeed,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppTheme.snoopCollarGold,
-                    foregroundColor: AppTheme.inkDark,
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                    minimumSize: const Size(64, 44),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(999),
-                      side: const BorderSide(color: Colors.white, width: 1.5),
-                    ),
-                  ),
-                  icon: Icon(
-                    isLoggingMeal ? Icons.hourglass_top : Icons.pets,
-                    size: 14,
-                  ),
-                  label: Text(
-                    isLoggingMeal ? 'Logging...' : 'Feed',
-                    style: const TextStyle(fontWeight: FontWeight.w900),
+                ComicPressable(
+                  onTap: isLoggingMeal ? null : onTapFeed,
+                  enabled: !isLoggingMeal,
+                  hapticKind: ComicHapticKind.medium,
+                  color: palette.collarGold,
+                  borderColor: Colors.white,
+                  shadowColor: Colors.black,
+                  borderRadius: 999,
+                  borderWidth: 1.5,
+                  shadowOffset: 2,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(
+                        isLoggingMeal ? Icons.hourglass_top : Icons.pets,
+                        size: 14,
+                        color: palette.onCollarGold,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        isLoggingMeal ? 'Logging...' : 'Feed',
+                        style: AppTheme.displayStyle(
+                          fontSize: 12.5,
+                          color: palette.onCollarGold,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
             ],
