@@ -13,13 +13,13 @@ abstract class HouseholdRepository {
   /// Streams the rolling feeding history for [householdId], newest first.
   Stream<List<FeedingEvent>> watchRecentFeedings(
     String householdId, {
-    int limit = 50,
+    int limit = 20,
   });
 
   /// Streams the rolling treat history for [householdId], newest first.
   Stream<List<TreatEvent>> watchRecentTreats(
     String householdId, {
-    int limit = 50,
+    int limit = 20,
   });
 
   /// Creates a new household and registers the creator as the first member.
@@ -87,5 +87,22 @@ abstract class HouseholdRepository {
     required String householdId,
     required String treatId,
     required String requestingUid,
+  });
+
+  /// Registers or updates this installation's private push device document under
+  /// `households/{householdId}/devices/{installationId}`.
+  Future<void> upsertDeviceRegistration({
+    required String householdId,
+    required String installationId,
+    required String memberUid,
+    required String fcmToken,
+    required String platform,
+    required bool treatAlertsEnabled,
+  });
+
+  /// Deletes this installation's push device document from `households/{householdId}/devices/{installationId}`.
+  Future<void> removeDeviceRegistration({
+    required String householdId,
+    required String installationId,
   });
 }

@@ -6,6 +6,10 @@ enum DeepLinkKind {
   /// `https://whofedsnoop.com/join/{joinCode}` — 1-tap partner invite link.
   joinHousehold,
 
+  /// `https://whofedsnoop.com/h/{householdId}` — View-only household status deep link
+  /// (used by FCM push notifications so tapping never logs a meal accidentally).
+  openHousehold,
+
   /// `https://whofedsnoop.com/tap/{householdId}` — Encoded on the physical NFC
   /// food-bin sticker (or Android Home Screen Widget button) so tapping logs the meal automatically.
   nfcTapToFeed,
@@ -35,6 +39,10 @@ class WhofedsnoopDeepLink {
   /// Generates a shareable invite URL on `whofedsnoop.com`.
   static Uri buildJoinUri(String joinCode) =>
       Uri.https(canonicalHost, '/join/${joinCode.trim().toUpperCase()}');
+
+  /// Generates a safe view-only household link for notifications and bookmarks.
+  static Uri buildHouseholdUri(String householdId) =>
+      Uri.https(canonicalHost, '/h/${householdId.trim()}');
 
   /// Generates the NFC tag payload URL to write onto an NTAG213 food-bin sticker.
   static Uri buildNfcTapUri(String householdId) =>
@@ -67,6 +75,11 @@ class WhofedsnoopDeepLink {
         return WhofedsnoopDeepLink(
           kind: DeepLinkKind.joinHousehold,
           targetId: value.toUpperCase(),
+        );
+      case 'h':
+        return WhofedsnoopDeepLink(
+          kind: DeepLinkKind.openHousehold,
+          targetId: value,
         );
       case 'tap':
         return WhofedsnoopDeepLink(

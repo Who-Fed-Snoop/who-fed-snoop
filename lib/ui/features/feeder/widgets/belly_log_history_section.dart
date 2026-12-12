@@ -3,8 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../domain/models/feeding_event.dart';
 import '../../../../domain/models/treat_event.dart';
 import '../../../core/app_theme.dart';
-import '../../../core/snoop_mascot.dart';
-import '../view_models/feeder_view_model.dart';
+import 'belly_log_cards.dart';
 
 enum _BellyLogFilter { all, meals, treats }
 
@@ -26,7 +25,10 @@ class RecentHistorySection extends StatefulWidget {
     required this.petName,
     required this.isExpanded,
     this.isLoadingHistory = false,
+    this.isLoadingMore = false,
+    this.canLoadMore = false,
     required this.onToggleExpanded,
+    this.onLoadMore,
     required this.mealEvents,
     required this.treatEvents,
     required this.currentLogicalDate,
@@ -35,6 +37,7 @@ class RecentHistorySection extends StatefulWidget {
 
   static const Key toggleButtonKey = Key('toggle_history_button');
   static const Key loadingCardKey = Key('history_loading_card');
+  static const Key loadMoreButtonKey = Key('history_load_more_button');
   static const Key filterAllKey = Key('history_filter_all');
   static const Key filterMealsKey = Key('history_filter_meals');
   static const Key filterTreatsKey = Key('history_filter_treats');
@@ -42,7 +45,10 @@ class RecentHistorySection extends StatefulWidget {
   final String petName;
   final bool isExpanded;
   final bool isLoadingHistory;
+  final bool isLoadingMore;
+  final bool canLoadMore;
   final VoidCallback onToggleExpanded;
+  final VoidCallback? onLoadMore;
   final List<FeedingEvent> mealEvents;
   final List<TreatEvent> treatEvents;
   final String currentLogicalDate;
@@ -213,7 +219,7 @@ class _RecentHistorySectionState extends State<RecentHistorySection> {
                 ),
               ),
             )
-          else
+          else ...<Widget>[
             for (final date in sortedDates) ...<Widget>[
               Padding(
                 padding: const EdgeInsets.only(bottom: 6, top: 4),
@@ -247,15 +253,44 @@ class _RecentHistorySectionState extends State<RecentHistorySection> {
               ),
               for (final entry in groupedByDate[date]!)
                 entry.meal != null
-                    ? _MealHistoryCard(
+                    ? MealHistoryCard(
                         petName: widget.petName,
                         event: entry.meal!,
                       )
-                    : _TreatHistoryCard(
+                    : TreatHistoryCard(
                         petName: widget.petName,
                         treat: entry.treat!,
                       ),
             ],
+            if (widget.canLoadMore && widget.onLoadMore != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: OutlinedButton.icon(
+                  key: RecentHistorySection.loadMoreButtonKey,
+                  onPressed: widget.isLoadingMore ? null : widget.onLoadMore,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: palette.subtleSurface,
+                    foregroundColor: palette.inkPrimary,
+                    minimumSize: const Size(0, 44),
+                    side: BorderSide(color: palette.borderColor, width: 1.8),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  icon: Icon(
+                    widget.isLoadingMore ? Icons.hourglass_top : Icons.expand_more,
+                    size: 18,
+                  ),
+                  label: Text(
+                    widget.isLoadingMore ? 'Loading more...' : 'Load More History',
+                    style: AppTheme.displayStyle(
+                      fontSize: 13,
+                      color: palette.inkPrimary,
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ],
       ],
     );
@@ -272,123 +307,5 @@ class _RecentHistorySectionState extends State<RecentHistorySection> {
       return '$mealPart • $treatPart ($kcal kcal)';
     }
     return '$mealPart • $treatPart';
-  }
-}
-
-class _HistoryCardShell extends StatelessWidget {
-  const _HistoryCardShell({
-    required this.backgroundColor,
-    required this.leading,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final Color backgroundColor;
-  final Widget leading;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.snoopPalette;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: palette.comicCardDecoration(
-        color: backgroundColor,
-        borderRadius: 16,
-        borderWidth: 2,
-        shadowOffset: 2,
-      ),
-      child: ListTile(
-        leading: leading,
-        title: Text(
-          title,
-          style: TextStyle(
-            fontWeight: FontWeight.w800,
-            color: palette.inkPrimary,
-          ),
-        ),
-        subtitle: Text(
-          subtitle,
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            color: palette.inkMuted,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MealHistoryCard extends StatelessWidget {
-  const _MealHistoryCard({required this.petName, required this.event});
-
-  final String petName;
-  final FeedingEvent event;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.snoopPalette;
-    return _HistoryCardShell(
-      backgroundColor: palette.cardSurface,
-      leading: Stack(
-        clipBehavior: Clip.none,
-        children: <Widget>[
-          const SnoopMiniAvatar(size: 38, isHappy: true),
-          Positioned(
-            right: -4,
-            bottom: -4,
-            child: Container(
-              padding: const EdgeInsets.all(2),
-              decoration: BoxDecoration(
-                color: palette.collarGold,
-                shape: BoxShape.circle,
-                border: Border.all(color: palette.strongBorderColor, width: 1.5),
-              ),
-              child: Text(
-                event.effectiveEmoji,
-                style: const TextStyle(fontSize: 11),
-              ),
-            ),
-          ),
-        ],
-      ),
-      title:
-          '${event.fedByName} fed $petName ${event.effectiveLabel}${event.isExtraMeal ? " (Bonus)" : ""}',
-      subtitle: '${event.windowDate} • ${FeederViewModel.formatTimeOfDay(event.fedAt)}',
-    );
-  }
-}
-
-class _TreatHistoryCard extends StatelessWidget {
-  const _TreatHistoryCard({required this.petName, required this.treat});
-
-  final String petName;
-  final TreatEvent treat;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.snoopPalette;
-    final qtyPrefix = treat.quantity > 1 ? '${treat.quantity}x ' : '';
-    final trimmedNote = treat.note?.trim();
-    final noteSuffix = (trimmedNote != null && trimmedNote.isNotEmpty) ? ' • “$trimmedNote”' : '';
-
-    return _HistoryCardShell(
-      backgroundColor: palette.subtleSurface,
-      leading: Container(
-        width: 38,
-        height: 38,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: palette.collarGold.withValues(alpha: 0.28),
-          shape: BoxShape.circle,
-          border: Border.all(color: palette.borderColor, width: 1.8),
-        ),
-        child: Text(treat.emoji, style: const TextStyle(fontSize: 18)),
-      ),
-      title: '${treat.givenByName} gave $petName $qtyPrefix${treat.label}',
-      subtitle:
-          '${treat.logicalDate} • ${FeederViewModel.formatTimeOfDay(treat.givenAt)} • ${treat.totalCalories} kcal$noteSuffix',
-    );
   }
 }

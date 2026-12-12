@@ -27,6 +27,7 @@ class HouseholdSessionController {
     required void Function(String? banner) onPartnerBanner,
     required void Function(Object error) onError,
     required void Function(Household household, {required bool rescheduleTimer}) onHouseholdUpdated,
+    void Function(String householdId, String memberUid)? onActiveSessionChanged,
   })  : _repository = repository,
         _scoopHolderStore = scoopHolderStore,
         _partnerDetector = partnerDetector,
@@ -38,10 +39,15 @@ class HouseholdSessionController {
         _clearError = clearError,
         _onPartnerBanner = onPartnerBanner,
         _onError = onError,
-        _onHouseholdUpdated = onHouseholdUpdated {
+        _onHouseholdUpdated = onHouseholdUpdated,
+        _onActiveSessionChanged = onActiveSessionChanged {
     _initScoopHolderBinding(initialMemberUid);
     subscribeToHousehold(_householdId);
   }
+
+  static const int defaultHistoryLimit = 20;
+  static const int historyPageStep = 20;
+  static const int maxHistoryLimit = 100;
 
   final HouseholdRepository _repository;
   final ScoopHolderStore? _scoopHolderStore;
@@ -52,6 +58,7 @@ class HouseholdSessionController {
   final void Function(String? banner) _onPartnerBanner;
   final void Function(Object error) _onError;
   final void Function(Household household, {required bool rescheduleTimer}) _onHouseholdUpdated;
+  final void Function(String householdId, String memberUid)? _onActiveSessionChanged;
 
   String _householdId;
   String _currentMemberUid;
@@ -60,6 +67,8 @@ class HouseholdSessionController {
   bool _hasSyncedMissingMemberOnLoad = false;
   bool _isHistoryExpanded = false;
   bool _isLoadingHistory = false;
+  bool _isLoadingMoreHistory = false;
+  int _historyLimit = defaultHistoryLimit;
   bool _feedingsFirstEventReceived = false;
   bool _treatsFirstEventReceived = false;
   bool _isLoading = true;
@@ -82,6 +91,12 @@ class HouseholdSessionController {
   List<TreatEvent> get recentTreats => _recentTreats;
   bool get isHistoryExpanded => _isHistoryExpanded;
   bool get isLoadingHistory => _isLoadingHistory;
+  bool get isLoadingMoreHistory => _isLoadingMoreHistory;
+  int get historyLimit => _historyLimit;
+  bool get canLoadMoreHistory =>
+      _isHistoryExpanded &&
+      _historyLimit < maxHistoryLimit &&
+      (_history.length >= _historyLimit || _recentTreats.length >= _historyLimit);
   bool get isLoading => _isLoading;
   bool get isSwitchingMember => _isSwitchingMember;
   String get householdId => _householdId;
@@ -126,6 +141,7 @@ class HouseholdSessionController {
     _onPartnerBanner(null);
     _history = const <FeedingEvent>[];
     _recentTreats = const <TreatEvent>[];
+    _historyLimit = defaultHistoryLimit;
     _partnerDetector.reset();
 
     if (initialHousehold != null) {
@@ -188,8 +204,19 @@ class HouseholdSessionController {
     if (_isHistoryExpanded) {
       _subscribeToHistoryStreams(_householdId);
     } else {
+      _historyLimit = defaultHistoryLimit;
       _cancelHistoryStreams();
     }
+    _onChanged();
+  }
+
+  /// Increases the active Belly Log stream limit by [historyPageStep] up to [maxHistoryLimit].
+  void loadMoreHistory() {
+    if (_isDisposed || !_isHistoryExpanded || _isLoadingMoreHistory || !canLoadMoreHistory) {
+      return;
+    }
+    _historyLimit = (_historyLimit + historyPageStep).clamp(defaultHistoryLimit, maxHistoryLimit);
+    _subscribeToHistoryStreams(_householdId, preserveExistingEntries: true);
     _onChanged();
   }
 
@@ -210,6 +237,7 @@ class HouseholdSessionController {
     _householdId = target.id;
     _undoController.clear();
     subscribeToHousehold(target.id, initialHousehold: target);
+    _onActiveSessionChanged?.call(target.id, _currentMemberUid);
   }
 
   /// Re-subscribes to the active household stream (e.g. after a transient error).
@@ -331,6 +359,7 @@ class HouseholdSessionController {
       _householdId = target.id;
       subscribeToHousehold(target.id, initialHousehold: target);
       await _scoopHolderStore?.saveScoopHolder(name: _currentMemberName, uid: _currentMemberUid);
+      _onActiveSessionChanged?.call(target.id, _currentMemberUid);
     } finally {
       _isSwitchingHousehold = false;
     }
@@ -348,20 +377,24 @@ class HouseholdSessionController {
     await completer.future;
   }
 
-  void _subscribeToHistoryStreams(String householdId) {
+  void _subscribeToHistoryStreams(
+    String householdId, {
+    bool preserveExistingEntries = false,
+  }) {
     _cancelHistoryStreams();
     _feedingsFirstEventReceived = false;
     _treatsFirstEventReceived = false;
-    _isLoadingHistory = true;
+    _isLoadingHistory = !preserveExistingEntries;
+    _isLoadingMoreHistory = preserveExistingEntries;
     _historySub = _watchScoped(
       householdId,
-      _repository.watchRecentFeedings(householdId),
+      _repository.watchRecentFeedings(householdId, limit: _historyLimit),
       (events) => _history = events,
       () => _feedingsFirstEventReceived = true,
     );
     _treatHistorySub = _watchScoped(
       householdId,
-      _repository.watchRecentTreats(householdId),
+      _repository.watchRecentTreats(householdId, limit: _historyLimit),
       (treats) => _recentTreats = treats,
       () => _treatsFirstEventReceived = true,
     );
@@ -391,6 +424,7 @@ class HouseholdSessionController {
     markLoaded();
     if (_feedingsFirstEventReceived && _treatsFirstEventReceived) {
       _isLoadingHistory = false;
+      _isLoadingMoreHistory = false;
     }
   }
 
@@ -400,6 +434,7 @@ class HouseholdSessionController {
     _historySub = null;
     _treatHistorySub = null;
     _isLoadingHistory = false;
+    _isLoadingMoreHistory = false;
   }
 
   Future<void> _syncBoundMemberName(String householdId) async {

@@ -3,12 +3,16 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'data/repositories/firestore_household_repository.dart';
 import 'data/repositories/household_repository.dart';
 import 'data/repositories/household_state_policy.dart';
+import 'data/services/notification_prefs_store.dart';
+import 'data/services/push_notification_service.dart';
 import 'data/services/scoop_holder_store.dart';
 import 'data/services/theme_mode_store.dart';
 import 'data/services/widget_sync_service.dart';
@@ -49,13 +53,16 @@ Future<void> main() async {
 
   ScoopHolderStore scoopHolderStore;
   ThemeModeStore themeModeStore;
+  NotificationPrefsStore notificationPrefsStore;
   try {
     final prefs = await SharedPreferences.getInstance();
     scoopHolderStore = SharedPreferencesScoopHolderStore(prefs);
     themeModeStore = SharedPreferencesThemeModeStore(prefs);
+    notificationPrefsStore = SharedPreferencesNotificationPrefsStore(prefs);
   } on Object {
     scoopHolderStore = InMemoryScoopHolderStore();
     themeModeStore = InMemoryThemeModeStore();
+    notificationPrefsStore = InMemoryNotificationPrefsStore();
   }
 
   final themeModeController = ThemeModeController(themeModeStore);
@@ -71,6 +78,7 @@ Future<void> main() async {
     savedName: savedMemberName,
   );
 
+  var firebaseReady = false;
   if (_forceInMemoryRepo) {
     repository = InMemoryHouseholdRepository();
   } else {
@@ -78,6 +86,10 @@ Future<void> main() async {
       await Firebase.initializeApp(
         options: DefaultFirebaseOptions.currentPlatform,
       );
+
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+      }
 
       if (_useFirebaseEmulator) {
         FirebaseFirestore.instance.useFirestoreEmulator('localhost', 8080);
@@ -96,6 +108,7 @@ Future<void> main() async {
         memberName: savedMemberName,
       );
       repository = firestoreRepo;
+      firebaseReady = true;
     } on Object {
       // Fallback to in-memory repository if running offline or without Firebase platform support
       repository = InMemoryHouseholdRepository();
@@ -106,10 +119,18 @@ Future<void> main() async {
     }
   }
 
+  final pushNotificationService = PushNotificationService(
+    repository: repository,
+    prefsStore: notificationPrefsStore,
+    isSupportedPlatformOverride:
+        firebaseReady && !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
+  );
+
   final viewModel = FeederViewModel(
     repository: repository,
     widgetSyncService: widgetSyncService,
     scoopHolderStore: scoopHolderStore,
+    pushNotificationService: pushNotificationService,
     initialMemberUid: initialMemberUid,
     initialMemberName: savedMemberName ?? 'Keni',
   );
@@ -129,6 +150,13 @@ Future<void> main() async {
   if (initialUri != null) {
     unawaited(viewModel.handleIncomingUri(initialUri));
   }
+  unawaited(
+    pushNotificationService.initialize(
+      householdId: viewModel.household?.id ?? HouseholdStatePolicy.defaultHouseholdId,
+      memberUid: initialMemberUid,
+      onDeepLink: viewModel.handleIncomingUri,
+    ),
+  );
 }
 
 class WhoFedSnoopApp extends StatefulWidget {

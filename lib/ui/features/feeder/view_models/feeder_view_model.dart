@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../../../data/repositories/household_repository.dart';
+import '../../../../data/services/push_notification_service.dart';
 import '../../../../data/services/scoop_holder_store.dart';
 import '../../../../data/services/widget_sync_service.dart';
 import '../../../../domain/models/feeding_event.dart';
@@ -30,12 +31,15 @@ class FeederViewModel extends ChangeNotifier {
     required HouseholdRepository repository,
     required WidgetSyncService widgetSyncService,
     ScoopHolderStore? scoopHolderStore,
+    PushNotificationService? pushNotificationService,
     String initialHouseholdId = InMemoryHouseholdRepository.defaultHouseholdId,
     String initialMemberUid = InMemoryHouseholdRepository.keniUid,
     String initialMemberName = 'Keni',
     DateTime Function()? clock,
   })  : _clock = clock ?? DateTime.now,
-        _widgetSyncService = widgetSyncService {
+        _widgetSyncService = widgetSyncService,
+        _pushNotificationService = pushNotificationService {
+    _pushNotificationService?.onStatusChanged = _notifyIfActive;
     _undoController = UndoStackController(onChanged: _notifyIfActive);
     _session = HouseholdSessionController(
       repository: repository,
@@ -52,6 +56,17 @@ class FeederViewModel extends ChangeNotifier {
       onHouseholdUpdated: (household, {required bool rescheduleTimer}) {
         _syncWidget(household);
         if (rescheduleTimer) _scheduleWindowTransitionTimer();
+      },
+      onActiveSessionChanged: (householdId, memberUid) {
+        final pushService = _pushNotificationService;
+        if (pushService != null) {
+          unawaited(
+            pushService.syncActiveHousehold(
+              householdId: householdId,
+              memberUid: memberUid,
+            ),
+          );
+        }
       },
     );
     _actions = FeedingActionsController(
@@ -70,6 +85,7 @@ class FeederViewModel extends ChangeNotifier {
 
   final DateTime Function() _clock;
   final WidgetSyncService _widgetSyncService;
+  final PushNotificationService? _pushNotificationService;
   final PartnerActivityDetector _partnerDetector = PartnerActivityDetector();
   late final UndoStackController _undoController;
   late final HouseholdSessionController _session;
@@ -87,6 +103,12 @@ class FeederViewModel extends ChangeNotifier {
   List<TreatEvent> get recentTreats => _session.recentTreats;
   bool get isHistoryExpanded => _session.isHistoryExpanded;
   bool get isLoadingHistory => _session.isLoadingHistory;
+  bool get isLoadingMoreHistory => _session.isLoadingMoreHistory;
+  int get historyLimit => _session.historyLimit;
+  bool get canLoadMoreHistory => _session.canLoadMoreHistory;
+  bool get supportsPushNotifications => _pushNotificationService?.isSupportedPlatform ?? false;
+  bool get pushPermissionGranted => _pushNotificationService?.isPermissionGranted ?? false;
+  bool get treatAlertsEnabled => _pushNotificationService?.treatAlertsEnabled ?? false;
   bool get isLoading => _session.isLoading;
   bool get isLoggingMeal => _actions.isLoggingMeal;
   bool get isUndoing => _actions.isUndoing;
@@ -164,6 +186,22 @@ class FeederViewModel extends ChangeNotifier {
   /// Lazily toggles the 7-day meal & treat history streams so daily 2-second glances
   /// only read 1 Firestore document (`households/{id}`).
   void toggleHistoryExpanded() => _session.toggleHistoryExpanded();
+
+  /// Loads an additional page of Belly Log history entries (in steps of 20, up to 100).
+  void loadMoreHistory() => _session.loadMoreHistory();
+
+  /// Updates whether Treat Jar logs emit low-priority partner notifications.
+  Future<void> setTreatAlertsEnabled(bool enabled) async {
+    await _pushNotificationService?.setTreatAlertsEnabled(enabled);
+    _notifyIfActive();
+  }
+
+  /// Requests OS notification permission and registers this device for partner push alerts.
+  Future<bool> requestPushPermission() async {
+    final granted = await _pushNotificationService?.requestNotificationPermission() ?? false;
+    _notifyIfActive();
+    return granted;
+  }
 
   /// Re-subscribes to the household document stream after an initial load error.
   void retryHouseholdSubscription() => _session.retryHouseholdSubscription();
@@ -397,6 +435,7 @@ class FeederViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
+    _pushNotificationService?.onStatusChanged = null;
     _undoController.dispose();
     _actions.dispose();
     _session.dispose();

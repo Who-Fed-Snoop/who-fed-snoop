@@ -2,6 +2,8 @@
   "name": "who-fed-snoop-functions",
   "scripts": {
     "build": "tsc",
+    "test": "node --test test/payloads.test.mjs",
+    "test:rules": "node --test test/firestore.rules.test.mjs",
     "deploy": "firebase deploy --only functions"
   },
   "engines": {
@@ -13,6 +15,8 @@
     "firebase-functions": "^6.1.0"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "firebase": "^11.4.0",
     "typescript": "^5.6.0"
   },
   "private": true

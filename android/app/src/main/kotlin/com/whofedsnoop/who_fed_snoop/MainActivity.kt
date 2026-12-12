@@ -1,6 +1,7 @@
 package com.whofedsnoop.who_fed_snoop
 
 import android.content.Intent
+import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -12,6 +13,11 @@ class MainActivity : FlutterActivity() {
 
     private var methodChannel: MethodChannel? = null
     private var initialDeepLink: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        NotificationChannelHelper.ensureChannels(applicationContext)
+    }
 
     /**
      * Extracts any incoming deep-link / NFC URI (`/tap`, `/join`, `/s`) and clears

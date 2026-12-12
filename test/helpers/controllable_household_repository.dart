@@ -36,6 +36,8 @@ class ControllableHouseholdRepository implements HouseholdRepository {
   int updateMemberNameCalls = 0;
   int joinCallCount = 0;
   int createCallCount = 0;
+  int upsertDeviceCalls = 0;
+  int removeDeviceCalls = 0;
 
   @override
   Stream<Household?> watchHousehold(String householdId) async* {
@@ -51,7 +53,7 @@ class ControllableHouseholdRepository implements HouseholdRepository {
   @override
   Stream<List<FeedingEvent>> watchRecentFeedings(
     String householdId, {
-    int limit = 50,
+    int limit = 20,
   }) async* {
     if (recentHistoryGate != null && !recentHistoryGate!.isCompleted) {
       await recentHistoryGate!.future;
@@ -65,7 +67,7 @@ class ControllableHouseholdRepository implements HouseholdRepository {
   @override
   Stream<List<TreatEvent>> watchRecentTreats(
     String householdId, {
-    int limit = 50,
+    int limit = 20,
   }) async* {
     if (recentHistoryGate != null && !recentHistoryGate!.isCompleted) {
       await recentHistoryGate!.future;
@@ -251,6 +253,38 @@ class ControllableHouseholdRepository implements HouseholdRepository {
       householdId: householdId,
       treatId: treatId,
       requestingUid: requestingUid,
+    );
+  }
+
+  @override
+  Future<void> upsertDeviceRegistration({
+    required String householdId,
+    required String installationId,
+    required String memberUid,
+    required String fcmToken,
+    required String platform,
+    required bool treatAlertsEnabled,
+  }) {
+    upsertDeviceCalls += 1;
+    return _delegate.upsertDeviceRegistration(
+      householdId: householdId,
+      installationId: installationId,
+      memberUid: memberUid,
+      fcmToken: fcmToken,
+      platform: platform,
+      treatAlertsEnabled: treatAlertsEnabled,
+    );
+  }
+
+  @override
+  Future<void> removeDeviceRegistration({
+    required String householdId,
+    required String installationId,
+  }) {
+    removeDeviceCalls += 1;
+    return _delegate.removeDeviceRegistration(
+      householdId: householdId,
+      installationId: installationId,
     );
   }
 }

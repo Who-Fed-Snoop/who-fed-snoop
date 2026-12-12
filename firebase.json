@@ -29,6 +29,10 @@
         "destination": "/index.html"
       },
       {
+        "source": "/h/**",
+        "destination": "/index.html"
+      },
+      {
         "source": "/tap/**",
         "destination": "/index.html"
       },

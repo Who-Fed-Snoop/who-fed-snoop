@@ -42,6 +42,7 @@ class FeederView extends StatefulWidget {
   static const Key historyFilterAllKey = RecentHistorySection.filterAllKey;
   static const Key historyFilterMealsKey = RecentHistorySection.filterMealsKey;
   static const Key historyFilterTreatsKey = RecentHistorySection.filterTreatsKey;
+  static const Key loadMoreHistoryButtonKey = RecentHistorySection.loadMoreButtonKey;
 
   @override
   State<FeederView> createState() => _FeederViewState();
@@ -380,7 +381,10 @@ class _FeederViewState extends State<FeederView> {
                             petName: household.petName,
                             isExpanded: viewModel.isHistoryExpanded,
                             isLoadingHistory: viewModel.isLoadingHistory,
+                            isLoadingMore: viewModel.isLoadingMoreHistory,
+                            canLoadMore: viewModel.canLoadMoreHistory,
                             onToggleExpanded: viewModel.toggleHistoryExpanded,
+                            onLoadMore: viewModel.loadMoreHistory,
                             mealEvents: viewModel.history,
                             treatEvents: viewModel.recentTreats,
                             currentLogicalDate: logicalDate,

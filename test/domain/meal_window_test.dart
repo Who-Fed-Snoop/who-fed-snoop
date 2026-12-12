@@ -309,6 +309,16 @@ void main() {
       expect(parsed.targetId, equals('SNOOP4'));
     });
 
+    test('parses view-only household link /h/household_snoop_01', () {
+      final built = WhofedsnoopDeepLink.buildHouseholdUri('household_snoop_01');
+      expect(built.toString(), equals('https://whofedsnoop.com/h/household_snoop_01'));
+
+      final parsed = WhofedsnoopDeepLink.tryParse(built);
+      expect(parsed, isNotNull);
+      expect(parsed!.kind, equals(DeepLinkKind.openHousehold));
+      expect(parsed.targetId, equals('household_snoop_01'));
+    });
+
     test('parses NFC food-bin sticker link /tap/household_snoop_01', () {
       final uri = Uri.parse('https://www.whofedsnoop.com/tap/household_snoop_01');
       final parsed = WhofedsnoopDeepLink.tryParse(uri);

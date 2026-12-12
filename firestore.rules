@@ -72,6 +72,15 @@ rules_version = '2';
 //      - givenAt: timestamp (required, immutable)
 //      - note: string (optional/nullable, 0..140 chars, immutable)
 //
+// 4. Subcollection: households/{householdId}/devices/{installationId}
+//    Document ID: Device-local installation ID (8..128 chars)
+//    Fields:
+//      - uid: string (required, 1..128 chars, must match request.auth.uid, immutable) - Owner Firebase UID
+//      - token: string (required, 1..512 chars) - FCM registration token
+//      - platform: string (required, 'android' | 'ios' | 'web') - Client platform identifier
+//      - treatAlertsEnabled: bool (required) - Whether this device receives treat push alerts
+//      - updatedAt: timestamp (required) - Last registration/update timestamp
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -113,11 +122,9 @@ service cloud.firestore {
 
     // Validate an optional/nullable string key inside a map
     function isValidOptionalString(mapData, field, minLen, maxLen) {
-      return !(field in mapData) ||
-             mapData[field] == null ||
-             (mapData[field] is string &&
-              mapData[field].size() >= minLen &&
-              mapData[field].size() <= maxLen);
+      let val = mapData.get(field, null);
+      return val == null ||
+             (val is string && val.size() >= minLen && val.size() <= maxLen);
     }
 
     // Validate logical date format YYYY-MM-DD
@@ -149,46 +156,36 @@ service cloud.firestore {
     // Validate a single custom meal window configuration entry inside schedule.windows
     function isValidWindowConfig(w) {
       return w is map &&
-             w.keys().hasAll(['id', 'label', 'emoji', 'startHour']) &&
              w.keys().hasOnly(['id', 'period', 'label', 'emoji', 'startHour', 'startMinute', 'enabled']) &&
-             w.id is string &&
-             w.id.size() >= 1 &&
-             w.id.size() <= 32 &&
-             isValidOptionalString(w, 'period', 1, 32) &&
-             w.label is string &&
-             w.label.size() >= 1 &&
-             w.label.size() <= 24 &&
-             w.emoji is string &&
-             w.emoji.size() >= 1 &&
-             w.emoji.size() <= 8 &&
-             w.startHour is int &&
-             w.startHour >= 0 &&
-             w.startHour <= 23 &&
-             (!('startMinute' in w) ||
-              w.startMinute == null ||
-              (w.startMinute is int && w.startMinute >= 0 && w.startMinute <= 59)) &&
-             (!('enabled' in w) ||
-              w.enabled == null ||
-              w.enabled is bool);
+             w.id.matches('^.{1,32}$') &&
+             (w.get('period', null) == null || w.period.matches('^.{1,32}$')) &&
+             w.label.matches('^.{1,24}$') &&
+             w.emoji.matches('^.{1,8}$') &&
+             w.startHour is int && w.startHour >= 0 && w.startHour <= 23 &&
+             (w.get('startMinute', null) == null || (w.startMinute is int && w.startMinute >= 0 && w.startMinute <= 59)) &&
+             (w.get('enabled', null) == null || w.enabled is bool);
     }
 
-    // Validate all 1..6 elements of schedule.windows within CEL limits (no loops in CEL)
-    function isValidWindowList(windows) {
-      return windows is list &&
-             windows.size() >= 1 &&
-             windows.size() <= 6 &&
+    // Validate 1..6 elements of schedule.windows within CEL limits (no loops in CEL)
+    function isValidWindowListItems(windows, n) {
+      return n >= 1 &&
+             n <= 6 &&
              isValidWindowConfig(windows[0]) &&
-             (windows.size() < 2 || isValidWindowConfig(windows[1])) &&
-             (windows.size() < 3 || isValidWindowConfig(windows[2])) &&
-             (windows.size() < 4 || isValidWindowConfig(windows[3])) &&
-             (windows.size() < 5 || isValidWindowConfig(windows[4])) &&
-             (windows.size() < 6 || isValidWindowConfig(windows[5]));
+             (n < 2 || isValidWindowConfig(windows[1])) &&
+             (n < 3 || isValidWindowConfig(windows[2])) &&
+             (n < 4 || isValidWindowConfig(windows[3])) &&
+             (n < 5 || isValidWindowConfig(windows[4])) &&
+             (n < 6 || isValidWindowConfig(windows[5]));
+    }
+
+    // Validate all 1..6 elements of schedule.windows
+    function isValidWindowList(windows) {
+      return windows is list && isValidWindowListItems(windows, windows.size());
     }
 
     // Validate the schedule sub-map inside a household document
     function isValidSchedule(schedule) {
       return schedule is map &&
-             schedule.keys().hasAll(['breakfastStartHour', 'dinnerStartHour']) &&
              schedule.keys().hasOnly(['breakfastStartHour', 'dinnerStartHour', 'windows']) &&
              schedule.breakfastStartHour is int &&
              schedule.breakfastStartHour >= 0 &&
@@ -196,82 +193,60 @@ service cloud.firestore {
              schedule.dinnerStartHour is int &&
              schedule.dinnerStartHour >= 0 &&
              schedule.dinnerStartHour <= 23 &&
-             (!('windows' in schedule) ||
-              schedule.windows == null ||
+             (schedule.get('windows', null) == null ||
               isValidWindowList(schedule.windows));
     }
 
-    // Validate a single member profile entry inside the members map
+    // Validate fields of a household member entry
     function isValidMemberEntry(member) {
       return member is map &&
-             member.keys().hasAll(['name', 'joinedAt']) &&
              member.keys().hasOnly(['name', 'fcmToken', 'joinedAt']) &&
-             member.name is string &&
-             member.name.size() >= 1 &&
-             member.name.size() <= 50 &&
-             (!('fcmToken' in member) ||
-              member.fcmToken == null ||
+             member.name.matches('^.{1,50}$') &&
+             (member.get('fcmToken', null) == null ||
               (member.fcmToken is string && member.fcmToken.size() <= 512)) &&
              member.joinedAt is timestamp;
     }
 
-    // Validate the optional/nullable lastFeeding summary map on a household document
-    function isValidLastFeeding(data) {
-      return !('lastFeeding' in data) ||
-             data.lastFeeding == null ||
-             (data.lastFeeding is map &&
-              data.lastFeeding.keys().hasAll(['id', 'mealPeriod', 'windowDate', 'fedByUid', 'fedByName', 'fedAt']) &&
-              data.lastFeeding.keys().hasOnly([
-                'id',
-                'mealPeriod',
-                'windowId',
-                'windowLabel',
-                'windowEmoji',
-                'windowDate',
-                'fedByUid',
-                'fedByName',
-                'fedAt',
-                'isExtraMeal'
-              ]) &&
-              data.lastFeeding.id is string &&
-              data.lastFeeding.id.size() >= 1 &&
-              data.lastFeeding.id.size() <= 80 &&
-              data.lastFeeding.mealPeriod is string &&
-              data.lastFeeding.mealPeriod.size() >= 1 &&
-              data.lastFeeding.mealPeriod.size() <= 32 &&
-              isValidOptionalString(data.lastFeeding, 'windowId', 1, 32) &&
-              isValidOptionalString(data.lastFeeding, 'windowLabel', 1, 24) &&
-              isValidOptionalString(data.lastFeeding, 'windowEmoji', 1, 8) &&
-              data.lastFeeding.windowDate is string &&
-              data.lastFeeding.windowDate.size() >= 1 &&
-              data.lastFeeding.windowDate.size() <= 30 &&
-              data.lastFeeding.fedByUid is string &&
-              data.lastFeeding.fedByUid.size() >= 1 &&
-              data.lastFeeding.fedByUid.size() <= 128 &&
-              data.lastFeeding.fedByName is string &&
-              data.lastFeeding.fedByName.size() >= 1 &&
-              data.lastFeeding.fedByName.size() <= 50 &&
-              (data.lastFeeding.fedAt is timestamp || isValidIsoDateString(data.lastFeeding.fedAt)) &&
-              (!('isExtraMeal' in data.lastFeeding) ||
-               data.lastFeeding.isExtraMeal == null ||
-               data.lastFeeding.isExtraMeal is bool));
+    // Validate optional meal window metadata fields shared by lastFeeding and feedings
+    function isValidOptionalWindowMeta(m) {
+      return (m.get('windowId', null) == null || m.windowId.matches('^.{1,32}$')) &&
+             (m.get('windowLabel', null) == null || m.windowLabel.matches('^.{1,24}$')) &&
+             (m.get('windowEmoji', null) == null || m.windowEmoji.matches('^.{1,8}$'));
     }
 
-    // Validate an embedded treat summary item inside household.todayTreats
-    function isValidTreatSummaryItem(treat) {
-      return treat is map &&
-             treat.keys().hasAll([
-               'preset',
-               'label',
-               'emoji',
-               'quantity',
-               'caloriesPerUnit',
-               'logicalDate',
-               'givenByUid',
-               'givenByName',
-               'givenAt'
+    // Validate non-null lastFeeding map fields
+    function isValidLastFeedingMap(lf) {
+      return lf is map &&
+             lf.keys().hasOnly([
+               'id',
+               'mealPeriod',
+               'windowId',
+               'windowLabel',
+               'windowEmoji',
+               'windowDate',
+               'fedByUid',
+               'fedByName',
+               'fedAt',
+               'isExtraMeal'
              ]) &&
-             treat.keys().hasOnly([
+             lf.id.matches('^.{1,80}$') &&
+             lf.mealPeriod.matches('^.{1,32}$') &&
+             lf.windowDate.matches('^.{1,30}$') &&
+             lf.fedByUid.matches('^.{1,128}$') &&
+             lf.fedByName.matches('^.{1,50}$') &&
+             (lf.fedAt is timestamp || isValidIsoDateString(lf.fedAt)) &&
+             (lf.get('isExtraMeal', null) == null || lf.isExtraMeal is bool) &&
+             isValidOptionalWindowMeta(lf);
+    }
+
+    // Validate the optional/nullable lastFeeding summary map on a household document
+    function isValidLastFeeding(data) {
+      return data.get('lastFeeding', null) == null || isValidLastFeedingMap(data.lastFeeding);
+    }
+
+    // Validate core treat fields shared by todayTreats summary items and treats subcollection docs
+    function isValidTreatCore(t) {
+      return t.keys().hasOnly([
                'id',
                'preset',
                'label',
@@ -284,53 +259,54 @@ service cloud.firestore {
                'givenAt',
                'note'
              ]) &&
-             isValidOptionalString(treat, 'id', 1, 80) &&
-             treat.preset is string &&
-             treat.preset.size() >= 1 &&
-             treat.preset.size() <= 32 &&
-             treat.label is string &&
-             treat.label.size() >= 1 &&
-             treat.label.size() <= 40 &&
-             treat.emoji is string &&
-             treat.emoji.size() >= 1 &&
-             treat.emoji.size() <= 8 &&
-             treat.quantity is int &&
-             treat.quantity >= 1 &&
-             treat.quantity <= 20 &&
-             treat.caloriesPerUnit is int &&
-             treat.caloriesPerUnit >= 0 &&
-             treat.caloriesPerUnit <= 2000 &&
-             isValidLogicalDate(treat.logicalDate) &&
-             treat.givenByUid is string &&
-             treat.givenByUid.size() >= 1 &&
-             treat.givenByUid.size() <= 128 &&
-             treat.givenByName is string &&
-             treat.givenByName.size() >= 1 &&
-             treat.givenByName.size() <= 50 &&
-             (treat.givenAt is timestamp || isValidIsoDateString(treat.givenAt)) &&
-             isValidOptionalString(treat, 'note', 0, 140);
+             (t.get('id', null) == null || t.id.matches('^.{1,80}$')) &&
+             t.preset.matches('^.{1,32}$') &&
+             t.label.matches('^.{1,40}$') &&
+             t.emoji.matches('^.{1,8}$') &&
+             t.quantity is int && t.quantity >= 1 && t.quantity <= 20 &&
+             t.caloriesPerUnit is int && t.caloriesPerUnit >= 0 && t.caloriesPerUnit <= 2000 &&
+             isValidLogicalDate(t.logicalDate) &&
+             t.givenByUid.matches('^.{1,128}$') &&
+             t.givenByName.matches('^.{1,50}$') &&
+             (t.get('note', null) == null || (t.note is string && t.note.size() <= 140));
     }
 
-    // Validate optional denormalized household fields (dailyTreatLimit, todayMeals, todayTreats)
-    function isValidHouseholdTrackingExtras(data) {
-      return (!('dailyTreatLimit' in data) ||
-              data.dailyTreatLimit == null ||
-              (data.dailyTreatLimit is int &&
-               data.dailyTreatLimit >= 1 &&
-               data.dailyTreatLimit <= 50)) &&
-             (!('todayMeals' in data) ||
-              data.todayMeals == null ||
-              (data.todayMeals is map && data.todayMeals.size() <= 30)) &&
-             (!('todayTreats' in data) ||
-              data.todayTreats == null ||
-              (data.todayTreats is list &&
-               data.todayTreats.size() <= 50 &&
-               (data.todayTreats.size() == 0 ||
-                (isValidTreatSummaryItem(data.todayTreats[0]) &&
-                 isValidTreatSummaryItem(data.todayTreats[data.todayTreats.size() - 1])))));
+    // Validate an embedded treat summary item inside household.todayTreats
+    function isValidTreatSummaryItem(treat) {
+      return treat is map &&
+             isValidTreatCore(treat) &&
+             (treat.givenAt is timestamp || isValidIsoDateString(treat.givenAt));
     }
 
-    // Validate the complete household document schema
+    // Validate optional/nullable dailyTreatLimit field on a household document
+    function isValidDailyTreatLimit(data) {
+      return data.get('dailyTreatLimit', null) == null ||
+             (data.dailyTreatLimit is int &&
+              data.dailyTreatLimit >= 1 &&
+              data.dailyTreatLimit <= 50);
+    }
+
+    // Validate optional/nullable todayMeals map on a household document
+    function isValidTodayMeals(data) {
+      return data.get('todayMeals', null) == null ||
+             (data.todayMeals is map && data.todayMeals.size() <= 30);
+    }
+
+    // Validate bounded todayTreats list items (caller must verify `tt is list`)
+    function isValidTodayTreatsList(tt, n) {
+      return n <= 50 &&
+             (n == 0 ||
+              (isValidTreatSummaryItem(tt[0]) &&
+               (n == 1 || isValidTreatSummaryItem(tt[n - 1]))));
+    }
+
+    // Validate optional/nullable todayTreats list on a household document
+    function isValidTodayTreats(data) {
+      return data.get('todayTreats', null) == null ||
+             (data.todayTreats is list && isValidTodayTreatsList(data.todayTreats, data.todayTreats.size()));
+    }
+
+    // Validate the complete household document schema (used on create)
     function isValidHousehold(data) {
       return hasRequiredFields(['joinCode', 'petName', 'isPro', 'createdAt', 'schedule', 'members']) &&
              hasOnlyAllowedFields([
@@ -359,41 +335,74 @@ service cloud.firestore {
              request.auth.uid in data.members &&
              isValidMemberEntry(data.members[request.auth.uid]) &&
              isValidLastFeeding(data) &&
-             isValidHouseholdTrackingExtras(data);
+             isValidDailyTreatLimit(data) &&
+             isValidTodayMeals(data) &&
+             isValidTodayTreats(data);
     }
 
     // Only enforce lastFeeding authorship when lastFeeding is actually modified to a non-null map,
     // preventing historical lastFeeding entries from locking out schedule/settings/join updates while
     // allowing undo restoration to an existing household member's verified feeding doc.
     function isValidLastFeedingChange(householdId) {
-      return !(request.resource.data.get('lastFeeding', null) != resource.data.get('lastFeeding', null) &&
-               request.resource.data.get('lastFeeding', null) != null) ||
+      return request.resource.data.get('lastFeeding', null) == null ||
              request.resource.data.lastFeeding.fedByUid == request.auth.uid ||
              (request.resource.data.lastFeeding.fedByUid in request.resource.data.members &&
               exists(/databases/$(database)/documents/households/$(householdId)/feedings/$(request.resource.data.lastFeeding.id)) &&
               get(/databases/$(database)/documents/households/$(householdId)/feedings/$(request.resource.data.lastFeeding.id)).data.fedByUid == request.resource.data.lastFeeding.fedByUid);
     }
 
-    // Validate an existing member updating allowed household fields
-    function isValidMemberHouseholdUpdate(householdId) {
+    // Validate an existing member updating allowed household fields (only checks diffed sub-fields)
+    function isValidMemberHouseholdUpdate(householdId, changed) {
       return request.auth.uid in resource.data.members &&
-             areImmutableFieldsUnchanged(['joinCode', 'createdAt']) &&
-             (request.resource.data.isPro == resource.data.isPro || isAdmin()) &&
-             request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid]) &&
-             isValidLastFeedingChange(householdId);
+             (!('members' in changed) ||
+              request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])) &&
+             (!('lastFeeding' in changed) || isValidLastFeedingChange(householdId));
     }
 
     // Validate a new user joining the household via joinCode
-    function isValidMemberJoinUpdate() {
+    function isValidMemberJoinUpdate(changed) {
       return !(request.auth.uid in resource.data.members) &&
-             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) &&
+             changed.hasOnly(['members']) &&
              request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid]);
+    }
+
+    // Validate household updates by checking top-level invariants and only modified nested fields
+    function isValidHouseholdUpdate(householdId) {
+      let data = request.resource.data;
+      let changed = data.diff(resource.data).affectedKeys();
+      return hasRequiredFields(['joinCode', 'petName', 'isPro', 'createdAt', 'schedule', 'members']) &&
+             hasOnlyAllowedFields([
+               'joinCode',
+               'petName',
+               'isPro',
+               'createdAt',
+               'schedule',
+               'members',
+               'lastFeeding',
+               'dailyTreatLimit',
+               'todayMeals',
+               'todayTreats'
+             ]) &&
+             !changed.hasAny(['joinCode', 'createdAt']) &&
+             (!('isPro' in changed) || (data.isPro is bool && (data.isPro == resource.data.isPro || isAdmin()))) &&
+             (!('petName' in changed) || (data.petName is string && data.petName.size() >= 1 && data.petName.size() <= 40)) &&
+             (!('schedule' in changed) || isValidSchedule(data.schedule)) &&
+             (!('members' in changed) ||
+              (data.members is map &&
+               data.members.size() >= 1 &&
+               data.members.size() <= 50 &&
+               request.auth.uid in data.members &&
+               isValidMemberEntry(data.members[request.auth.uid]))) &&
+             (!('lastFeeding' in changed) || isValidLastFeeding(data)) &&
+             (!('dailyTreatLimit' in changed) || isValidDailyTreatLimit(data)) &&
+             (!('todayMeals' in changed) || isValidTodayMeals(data)) &&
+             (!('todayTreats' in changed) || isValidTodayTreats(data)) &&
+             (isValidMemberHouseholdUpdate(householdId, changed) || isValidMemberJoinUpdate(changed));
     }
 
     // Validate a feeding log document in households/{householdId}/feedings/{feedingId}
     function isValidFeeding(data) {
-      return hasRequiredFields(['mealPeriod', 'windowDate', 'fedByUid', 'fedByName', 'fedAt', 'isExtraMeal']) &&
-             hasOnlyAllowedFields([
+      return data.keys().hasOnly([
                'id',
                'mealPeriod',
                'windowId',
@@ -405,77 +414,36 @@ service cloud.firestore {
                'fedAt',
                'isExtraMeal'
              ]) &&
-             isValidOptionalString(data, 'id', 1, 80) &&
-             data.mealPeriod is string &&
-             data.mealPeriod.size() >= 1 &&
-             data.mealPeriod.size() <= 32 &&
-             isValidOptionalString(data, 'windowId', 1, 32) &&
-             isValidOptionalString(data, 'windowLabel', 1, 24) &&
-             isValidOptionalString(data, 'windowEmoji', 1, 8) &&
-             data.windowDate is string &&
-             data.windowDate.size() >= 1 &&
-             data.windowDate.size() <= 30 &&
-             data.fedByUid is string &&
-             data.fedByUid.size() >= 1 &&
-             data.fedByUid.size() <= 128 &&
-             data.fedByName is string &&
-             data.fedByName.size() >= 1 &&
-             data.fedByName.size() <= 50 &&
+             (data.get('id', null) == null || data.id.matches('^.{1,80}$')) &&
+             data.mealPeriod.matches('^.{1,32}$') &&
+             data.windowDate.matches('^.{1,30}$') &&
+             data.fedByUid.matches('^.{1,128}$') &&
+             data.fedByName.matches('^.{1,50}$') &&
              data.fedAt is timestamp &&
-             data.isExtraMeal is bool;
+             data.isExtraMeal is bool &&
+             isValidOptionalWindowMeta(data);
     }
 
     // Validate a treat log document in households/{householdId}/treats/{treatId}
     function isValidTreat(data) {
-      return hasRequiredFields([
-               'preset',
-               'label',
-               'emoji',
-               'quantity',
-               'caloriesPerUnit',
-               'logicalDate',
-               'givenByUid',
-               'givenByName',
-               'givenAt'
-             ]) &&
-             hasOnlyAllowedFields([
-               'id',
-               'preset',
-               'label',
-               'emoji',
-               'quantity',
-               'caloriesPerUnit',
-               'logicalDate',
-               'givenByUid',
-               'givenByName',
-               'givenAt',
-               'note'
-             ]) &&
-             isValidOptionalString(data, 'id', 1, 80) &&
-             data.preset is string &&
-             data.preset.size() >= 1 &&
-             data.preset.size() <= 32 &&
-             data.label is string &&
-             data.label.size() >= 1 &&
-             data.label.size() <= 40 &&
-             data.emoji is string &&
-             data.emoji.size() >= 1 &&
-             data.emoji.size() <= 8 &&
-             data.quantity is int &&
-             data.quantity >= 1 &&
-             data.quantity <= 20 &&
-             data.caloriesPerUnit is int &&
-             data.caloriesPerUnit >= 0 &&
-             data.caloriesPerUnit <= 2000 &&
-             isValidLogicalDate(data.logicalDate) &&
-             data.givenByUid is string &&
-             data.givenByUid.size() >= 1 &&
-             data.givenByUid.size() <= 128 &&
-             data.givenByName is string &&
-             data.givenByName.size() >= 1 &&
-             data.givenByName.size() <= 50 &&
-             data.givenAt is timestamp &&
-             isValidOptionalString(data, 'note', 0, 140);
+      return isValidTreatCore(data) &&
+             data.get('givenAt', null) is timestamp;
+    }
+
+    // Validate a device push registration document in households/{householdId}/devices/{installationId}
+    function isValidDevice(data) {
+      return hasRequiredFields(['uid', 'token', 'platform', 'treatAlertsEnabled', 'updatedAt']) &&
+             hasOnlyAllowedFields(['uid', 'token', 'platform', 'treatAlertsEnabled', 'updatedAt']) &&
+             data.uid is string &&
+             data.uid.size() >= 1 &&
+             data.uid.size() <= 128 &&
+             data.token is string &&
+             data.token.size() >= 1 &&
+             data.token.size() <= 512 &&
+             data.platform is string &&
+             data.platform in ['android', 'ios', 'web'] &&
+             data.treatAlertsEnabled is bool &&
+             data.updatedAt is timestamp;
     }
 
     // ===============================================================
@@ -496,11 +464,10 @@ service cloud.firestore {
                         request.resource.data.lastFeeding.fedByUid == request.auth.uid);
 
       // Authenticated users can update a household if:
-      // (a) They are already a member updating lastFeeding, todayMeals, todayTreats, dailyTreatLimit, petName, schedule, or their own member entry without changing isPro
+      // (a) They are already a member updating allowed fields without modifying immutables or isPro
       // (b) They are joining the household by adding only their own UID key to members while keeping all other fields intact
       allow update: if isAuthenticated() &&
-                       isValidHousehold(request.resource.data) &&
-                       (isValidMemberHouseholdUpdate(householdId) || isValidMemberJoinUpdate());
+                       isValidHouseholdUpdate(householdId);
 
       // Household deletion from client is disallowed
       allow delete: if false;
@@ -535,6 +502,32 @@ service cloud.firestore {
 
         // Members of the parent household can delete treat logs (used for Undo / Treat Jar removal)
         allow delete: if isHouseholdMember(householdId);
+      }
+
+      match /devices/{installationId} {
+        // Members can only read their own device registration document
+        allow get: if isHouseholdMember(householdId) &&
+                      resource.data.uid == request.auth.uid;
+
+        // Disallow listing devices from clients (Cloud Functions use Admin SDK; prevents cross-member token scraping)
+        allow list: if false;
+
+        // Only household members can register a device for their own UID with a bounded installationId
+        allow create: if isHouseholdMember(householdId) &&
+                         installationId.size() >= 8 &&
+                         installationId.size() <= 128 &&
+                         isValidDevice(request.resource.data) &&
+                         request.resource.data.uid == request.auth.uid;
+
+        // Members can only update their own existing device document while preserving UID ownership
+        allow update: if isHouseholdMember(householdId) &&
+                         resource.data.uid == request.auth.uid &&
+                         isValidDevice(request.resource.data) &&
+                         request.resource.data.uid == request.auth.uid;
+
+        // Members can delete their own device registration document
+        allow delete: if isHouseholdMember(householdId) &&
+                         resource.data.uid == request.auth.uid;
       }
     }
 

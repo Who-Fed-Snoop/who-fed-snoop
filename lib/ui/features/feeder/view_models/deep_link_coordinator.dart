@@ -6,7 +6,7 @@ import 'feeding_actions_controller.dart';
 
 typedef DeepLinkStrategy = Future<void> Function(WhofedsnoopDeepLink route);
 
-/// Strategy-based router for incoming `/tap`, `/join`, and `/s` deep links.
+/// Strategy-based router for incoming `/h`, `/tap`, `/join`, and `/s` deep links.
 class DeepLinkCoordinator {
   DeepLinkCoordinator({
     required HouseholdRepository repository,
@@ -56,6 +56,7 @@ class DeepLinkCoordinator {
         _showBanner = showBanner,
         _reportError = reportError {
     _strategies = <DeepLinkKind, DeepLinkStrategy>{
+      DeepLinkKind.openHousehold: _handleOpenHousehold,
       DeepLinkKind.nfcTapToFeed: _handleTapToFeed,
       DeepLinkKind.joinHousehold: _handleJoinHousehold,
       DeepLinkKind.sitterGuestPass: _handleSitterGuestPass,
@@ -100,6 +101,21 @@ class DeepLinkCoordinator {
       if (!_isDisposed()) {
         _reportError(e);
       }
+    }
+  }
+
+  Future<void> _handleOpenHousehold(WhofedsnoopDeepLink route) async {
+    await _waitForHouseholdLoaded();
+    if (_isDisposed()) return;
+
+    if (route.targetId != _getHouseholdId()) {
+      final targetHousehold = await _repository.watchHousehold(route.targetId).first;
+      if (_isDisposed()) return;
+      if (targetHousehold == null || !targetHousehold.members.containsKey(_getCurrentMemberUid())) {
+        _reportError('Household "${route.targetId}" was not found for this account.');
+        return;
+      }
+      _switchToLoadedHousehold(targetHousehold);
     }
   }
 

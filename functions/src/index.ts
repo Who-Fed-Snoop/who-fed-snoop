@@ -1,83 +1,123 @@
-import { onDocumentCreated } from "firebase-functions/v2/firestore";
+import {
+  onDocumentCreated,
+  onDocumentDeleted,
+} from "firebase-functions/v2/firestore";
 import * as admin from "firebase-admin";
+import {
+  buildMealDeletedMessage,
+  buildMealLoggedMessage,
+  buildTreatMessages,
+  collectRecipientDevices,
+  DeviceDoc,
+  FeedingDoc,
+  findStaleDevices,
+  HouseholdDoc,
+  RecipientDevice,
+  TreatDoc,
+} from "./payloads";
 
 admin.initializeApp();
 
-interface HouseholdMember {
-  name: string;
-  fcmToken?: string | null;
-}
-
-interface HouseholdDoc {
-  petName?: string;
-  members?: Record<string, HouseholdMember>;
-}
-
-interface FeedingDoc {
-  mealPeriod: string;
-  windowId?: string | null;
-  windowLabel?: string | null;
-  windowEmoji?: string | null;
-  windowDate: string;
-  fedByUid: string;
-  fedByName: string;
-  fedAt: admin.firestore.Timestamp | string;
-  isExtraMeal?: boolean;
-}
-
-interface TreatDoc {
-  preset: string;
-  label: string;
-  emoji?: string | null;
-  quantity?: number;
-  caloriesPerUnit?: number;
-  logicalDate: string;
-  givenByUid: string;
-  givenByName: string;
-  givenAt: admin.firestore.Timestamp | string;
-  note?: string | null;
-}
-
 /**
- * Formats a human-readable meal label from `windowLabel` if present,
- * falling back to title-casing `mealPeriod` (e.g. "lateSnack" / "late_snack" -> "Late Snack").
+ * Blaze cost-control defaults across every Firestore trigger:
+ * - Zero idle warm instances (`minInstances: 0`) -> $0/mo when quiet.
+ * - Strict concurrency ceiling (`maxInstances: 5`) + compact `256MiB` memory
+ *   guard against runaway billing spikes.
  */
-function resolveMealLabel(feeding: FeedingDoc): string {
-  const explicitLabel = feeding.windowLabel?.trim();
-  if (explicitLabel) {
-    return explicitLabel;
+const TRIGGER_OPTIONS = {
+  minInstances: 0,
+  maxInstances: 5,
+  memory: "256MiB" as const,
+};
+
+async function loadHouseholdAndRecipients(
+  householdId: string,
+  actorUid: string
+): Promise<{ petName: string; recipients: RecipientDevice[] } | null> {
+  const householdRef = admin
+    .firestore()
+    .collection("households")
+    .doc(householdId);
+
+  const [householdSnap, devicesSnap] = await Promise.all([
+    householdRef.get(),
+    householdRef.collection("devices").get(),
+  ]);
+
+  if (!householdSnap.exists) {
+    return null;
   }
 
-  const raw = (feeding.mealPeriod || "Meal").trim();
-  if (!raw) return "Meal";
+  const household = householdSnap.data() as HouseholdDoc;
+  const petName = (household.petName || "Snoop").trim() || "Snoop";
+  const members = household.members || {};
 
-  const spaced = raw
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[_-]+/g, " ")
-    .trim();
-
-  return spaced
-    .split(/\s+/)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-    .join(" ");
-}
-
-/**
- * Collects unique FCM tokens for all household members EXCEPT the actor who triggered the event
- * (excluding both the actor's UID and the actor's own device FCM token).
- */
-function collectRecipientTokens(
-  members: Record<string, HouseholdMember>,
-  actorUid: string
-): string[] {
-  const actorToken = members[actorUid]?.fcmToken ?? null;
-  const tokens = new Set<string>();
-  for (const [uid, member] of Object.entries(members)) {
-    if (uid !== actorUid && member.fcmToken && member.fcmToken !== actorToken) {
-      tokens.add(member.fcmToken);
+  const devices: RecipientDevice[] = [];
+  for (const docSnap of devicesSnap.docs) {
+    const data = docSnap.data() as DeviceDoc;
+    if (typeof data.uid === "string" && typeof data.token === "string") {
+      devices.push({
+        source: "device",
+        docId: docSnap.id,
+        uid: data.uid,
+        token: data.token,
+        platform: data.platform || "android",
+        treatAlertsEnabled: data.treatAlertsEnabled === true,
+      });
     }
   }
-  return Array.from(tokens);
+
+  return {
+    petName,
+    recipients: collectRecipientDevices(devices, members, actorUid),
+  };
+}
+
+async function sendAndPrune(
+  householdId: string,
+  sentDevices: RecipientDevice[],
+  message: admin.messaging.MulticastMessage
+): Promise<void> {
+  if (sentDevices.length === 0 || message.tokens.length === 0) {
+    return;
+  }
+
+  const response = await admin.messaging().sendEachForMulticast(message);
+  if (response.failureCount === 0) {
+    return;
+  }
+
+  const stale = findStaleDevices(sentDevices, response.responses);
+  if (stale.length === 0) {
+    return;
+  }
+
+  const householdRef = admin
+    .firestore()
+    .collection("households")
+    .doc(householdId);
+  const batch = admin.firestore().batch();
+  let writeCount = 0;
+  const legacyClears: Record<string, admin.firestore.FieldValue> = {};
+
+  for (const device of stale) {
+    if (device.source === "device") {
+      batch.delete(householdRef.collection("devices").doc(device.docId));
+      writeCount += 1;
+    } else if (device.source === "legacy_member") {
+      legacyClears[`members.${device.uid}.fcmToken`] =
+        admin.firestore.FieldValue.delete();
+    }
+  }
+
+  if (Object.keys(legacyClears).length > 0) {
+    batch.update(householdRef, legacyClears);
+    writeCount += 1;
+  }
+
+  if (writeCount > 0) {
+    await batch.commit();
+  }
 }
 
 /**
@@ -85,65 +125,67 @@ function collectRecipientTokens(
  * `/households/{householdId}/feedings/{feedingId}`.
  *
  * Dispatches an instant high-priority FCM push notification to all other
- * members of the household.
+ * household devices, opening safe view-only `/h/{householdId}` (never `/tap`).
  */
 export const onMealLogged = onDocumentCreated(
-  "households/{householdId}/feedings/{feedingId}",
+  {
+    document: "households/{householdId}/feedings/{feedingId}",
+    ...TRIGGER_OPTIONS,
+  },
   async (event) => {
     const feeding = event.data?.data() as FeedingDoc | undefined;
     if (!feeding) return;
 
-    const { householdId } = event.params;
-    const householdSnap = await admin
-      .firestore()
-      .collection("households")
-      .doc(householdId)
-      .get();
+    const { householdId, feedingId } = event.params;
+    const loaded = await loadHouseholdAndRecipients(
+      householdId,
+      feeding.fedByUid
+    );
+    if (!loaded || loaded.recipients.length === 0) return;
 
-    if (!householdSnap.exists) return;
-
-    const household = householdSnap.data() as HouseholdDoc;
-    const petName = household.petName || "Snoop";
-    const members = household.members || {};
-
-    const recipientTokens = collectRecipientTokens(members, feeding.fedByUid);
-    if (recipientTokens.length === 0) return;
-
-    const mealLabel = resolveMealLabel(feeding);
-    const isExtraMeal = feeding.isExtraMeal === true;
-    const fedByName = feeding.fedByName || "Someone";
-
-    const title = isExtraMeal
-      ? `🥣 Bonus scoop for ${petName}!`
-      : `🐾 ${petName} is fed!`;
-    const body = isExtraMeal
-      ? `${fedByName} logged a bonus scoop for ${petName} (${mealLabel}).`
-      : `${fedByName} fed ${petName} ${mealLabel}.`;
-
-    await admin.messaging().sendEachForMulticast({
-      tokens: recipientTokens,
-      notification: {
-        title,
-        body,
-      },
-      data: {
-        kind: "meal",
-        householdId,
-        mealPeriod: feeding.mealPeriod || "breakfast",
-        windowId: feeding.windowId || feeding.mealPeriod || "breakfast",
-        windowLabel: mealLabel,
-        windowDate: feeding.windowDate || "",
-        fedByName,
-        isExtraMeal: String(isExtraMeal),
-        deepLink: `https://whofedsnoop.com/tap/${householdId}`,
-      },
-      android: {
-        priority: "high",
-        notification: {
-          channelId: "snoop_feedings_high",
-        },
-      },
+    const message = buildMealLoggedMessage({
+      householdId,
+      feedingId,
+      petName: loaded.petName,
+      feeding,
+      tokens: loaded.recipients.map((r) => r.token),
     });
+    await sendAndPrune(householdId, loaded.recipients, message);
+  }
+);
+
+/**
+ * Triggered whenever a logged meal is undone/deleted from
+ * `/households/{householdId}/feedings/{feedingId}`.
+ *
+ * Uses the exact same collapse key (`tag` / `apns-collapse-id` = `feedingId`)
+ * so partner phones replace the earlier "Snoop is fed!" banner with Undo status
+ * and refresh their Home Screen Widget in the background.
+ */
+export const onMealDeleted = onDocumentDeleted(
+  {
+    document: "households/{householdId}/feedings/{feedingId}",
+    ...TRIGGER_OPTIONS,
+  },
+  async (event) => {
+    const feeding = event.data?.data() as FeedingDoc | undefined;
+    if (!feeding) return;
+
+    const { householdId, feedingId } = event.params;
+    const loaded = await loadHouseholdAndRecipients(
+      householdId,
+      feeding.fedByUid
+    );
+    if (!loaded || loaded.recipients.length === 0) return;
+
+    const message = buildMealDeletedMessage({
+      householdId,
+      feedingId,
+      petName: loaded.petName,
+      feeding,
+      tokens: loaded.recipients.map((r) => r.token),
+    });
+    await sendAndPrune(householdId, loaded.recipients, message);
   }
 );
 
@@ -151,60 +193,46 @@ export const onMealLogged = onDocumentCreated(
  * Triggered whenever a household member logs a treat in
  * `/households/{householdId}/treats/{treatId}`.
  *
- * Dispatches an instant FCM push notification to all other members of the household
- * without conflating treats with full meals.
+ * Sends a calm low-priority notification only to devices that opted into
+ * `treatAlertsEnabled`, and sends a silent data-only background ping to all
+ * other household devices so their Home Widget treat counter updates immediately.
  */
 export const onTreatLogged = onDocumentCreated(
-  "households/{householdId}/treats/{treatId}",
+  {
+    document: "households/{householdId}/treats/{treatId}",
+    ...TRIGGER_OPTIONS,
+  },
   async (event) => {
     const treat = event.data?.data() as TreatDoc | undefined;
     if (!treat) return;
 
-    const { householdId } = event.params;
-    const householdSnap = await admin
-      .firestore()
-      .collection("households")
-      .doc(householdId)
-      .get();
+    const { householdId, treatId } = event.params;
+    const loaded = await loadHouseholdAndRecipients(
+      householdId,
+      treat.givenByUid
+    );
+    if (!loaded || loaded.recipients.length === 0) return;
 
-    if (!householdSnap.exists) return;
-
-    const household = householdSnap.data() as HouseholdDoc;
-    const petName = household.petName || "Snoop";
-    const members = household.members || {};
-
-    const recipientTokens = collectRecipientTokens(members, treat.givenByUid);
-    if (recipientTokens.length === 0) return;
-
-    const qty =
-      typeof treat.quantity === "number" && treat.quantity > 1
-        ? Math.floor(treat.quantity)
-        : 1;
-    const label = (treat.label || "a treat").trim();
-    const givenByName = (treat.givenByName || "Someone").trim();
-
-    await admin.messaging().sendEachForMulticast({
-      tokens: recipientTokens,
-      notification: {
-        title: `🦴 Treat for ${petName}!`,
-        body: `${givenByName} gave ${petName} ${qty > 1 ? `${qty}x ` : ""}${label}.`,
-      },
-      data: {
-        kind: "treat",
-        householdId,
-        preset: treat.preset || "custom",
-        label,
-        quantity: String(qty),
-        logicalDate: treat.logicalDate || "",
-        givenByName,
-        deepLink: "https://whofedsnoop.com",
-      },
-      android: {
-        priority: "high",
-        notification: {
-          channelId: "snoop_feedings_high",
-        },
-      },
+    const {
+      alertMessage,
+      alertRecipients,
+      silentMessage,
+      silentRecipients,
+    } = buildTreatMessages({
+      householdId,
+      treatId,
+      petName: loaded.petName,
+      treat,
+      recipients: loaded.recipients,
     });
+
+    await Promise.all([
+      alertMessage
+        ? sendAndPrune(householdId, alertRecipients, alertMessage)
+        : Promise.resolve(),
+      silentMessage
+        ? sendAndPrune(householdId, silentRecipients, silentMessage)
+        : Promise.resolve(),
+    ]);
   }
 );

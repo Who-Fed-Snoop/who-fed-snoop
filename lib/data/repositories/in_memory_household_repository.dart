@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../../domain/models/active_meal_window.dart';
 import '../../domain/models/feeding_event.dart';
 import '../../domain/models/household.dart';
@@ -20,6 +22,8 @@ class InMemoryHouseholdRepository implements HouseholdRepository {
   final Map<String, Household> _households = <String, Household>{};
   final Map<String, List<FeedingEvent>> _feedingsByHousehold = <String, List<FeedingEvent>>{};
   final Map<String, List<TreatEvent>> _treatsByHousehold = <String, List<TreatEvent>>{};
+  final Map<String, Map<String, Map<String, Object?>>> _devicesByHousehold =
+      <String, Map<String, Map<String, Object?>>>{};
 
   final StreamController<String> _changeController = StreamController<String>.broadcast();
 
@@ -94,11 +98,11 @@ class InMemoryHouseholdRepository implements HouseholdRepository {
       _watchKeyed(householdId, () => _households[householdId]);
 
   @override
-  Stream<List<FeedingEvent>> watchRecentFeedings(String householdId, {int limit = 50}) =>
+  Stream<List<FeedingEvent>> watchRecentFeedings(String householdId, {int limit = 20}) =>
       _watchKeyed(householdId, () => _getSortedFeedings(householdId, limit: limit));
 
   @override
-  Stream<List<TreatEvent>> watchRecentTreats(String householdId, {int limit = 50}) =>
+  Stream<List<TreatEvent>> watchRecentTreats(String householdId, {int limit = 20}) =>
       _watchKeyed(householdId, () => _getSortedTreats(householdId, limit: limit));
 
   Stream<T> _watchKeyed<T>(String householdId, T Function() read) async* {
@@ -361,6 +365,42 @@ class InMemoryHouseholdRepository implements HouseholdRepository {
     );
     _changeController.add(householdId);
   }
+
+  @override
+  Future<void> upsertDeviceRegistration({
+    required String householdId,
+    required String installationId,
+    required String memberUid,
+    required String fcmToken,
+    required String platform,
+    required bool treatAlertsEnabled,
+  }) async {
+    final householdDevices = _devicesByHousehold.putIfAbsent(
+      householdId,
+      () => <String, Map<String, Object?>>{},
+    );
+    householdDevices[installationId] = <String, Object?>{
+      'uid': memberUid,
+      'token': fcmToken,
+      'platform': platform,
+      'treatAlertsEnabled': treatAlertsEnabled,
+      'updatedAt': DateTime.now(),
+    };
+  }
+
+  @override
+  Future<void> removeDeviceRegistration({
+    required String householdId,
+    required String installationId,
+  }) async {
+    _devicesByHousehold[householdId]?.remove(installationId);
+  }
+
+  @visibleForTesting
+  Map<String, Map<String, Object?>> devicesForHousehold(String householdId) =>
+      Map<String, Map<String, Object?>>.unmodifiable(
+        _devicesByHousehold[householdId] ?? const <String, Map<String, Object?>>{},
+      );
 
   /// Retains regular meals from the last 48 hours, capped at 25 entries (`<= 30` rule limit).
   static Map<String, FeedingEvent> pruneTodayMeals(

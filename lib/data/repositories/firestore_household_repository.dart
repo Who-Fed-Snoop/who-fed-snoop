@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../domain/models/active_meal_window.dart';
@@ -6,6 +8,7 @@ import '../../domain/models/household.dart';
 import '../../domain/models/meal_schedule.dart';
 import '../../domain/models/treat_event.dart';
 import 'firestore_household_mapper.dart';
+import 'firestore_offline_feeding_helper.dart';
 import 'household_repository.dart';
 import 'household_state_policy.dart';
 
@@ -20,6 +23,7 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
       : _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _firestore;
+  final Map<String, Household> _cachedHouseholds = <String, Household>{};
 
   CollectionReference<Map<String, Object?>> get _householdsRef =>
       _firestore.collection('households');
@@ -72,12 +76,17 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
   Stream<Household?> watchHousehold(String householdId) {
     return _householdsRef.doc(householdId).snapshots().map((snapshot) {
       if (!snapshot.exists || snapshot.data() == null) return null;
-      return FirestoreHouseholdMapper.householdFromFirestore(snapshot.id, snapshot.data()!);
+      final household = FirestoreHouseholdMapper.householdFromFirestore(
+        snapshot.id,
+        snapshot.data()!,
+      );
+      _cachedHouseholds[household.id] = household;
+      return household;
     });
   }
 
   @override
-  Stream<List<FeedingEvent>> watchRecentFeedings(String householdId, {int limit = 50}) {
+  Stream<List<FeedingEvent>> watchRecentFeedings(String householdId, {int limit = 20}) {
     return _householdsRef
         .doc(householdId)
         .collection('feedings')
@@ -94,7 +103,7 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
   }
 
   @override
-  Stream<List<TreatEvent>> watchRecentTreats(String householdId, {int limit = 50}) {
+  Stream<List<TreatEvent>> watchRecentTreats(String householdId, {int limit = 20}) {
     return _householdsRef
         .doc(householdId)
         .collection('treats')
@@ -140,7 +149,7 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
       ),
     );
 
-    return Household(
+    final created = Household(
       id: docRef.id,
       joinCode: joinCode,
       petName: cleanPet,
@@ -148,6 +157,8 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
       schedule: schedule,
       members: <String, HouseholdMember>{memberUid: member},
     );
+    _cachedHouseholds[created.id] = created;
+    return created;
   }
 
   @override
@@ -180,7 +191,9 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
 
     final updatedMembers = Map<String, HouseholdMember>.of(existing.members)
       ..[memberUid] = newMember;
-    return existing.copyWith(members: updatedMembers);
+    final updated = existing.copyWith(members: updatedMembers);
+    _cachedHouseholds[updated.id] = updated;
+    return updated;
   }
 
   @override
@@ -202,7 +215,10 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
       memberName: memberName,
       now: DateTime.now(),
     );
-    if (!result.changed) return existing;
+    if (!result.changed) {
+      _cachedHouseholds[existing.id] = existing;
+      return existing;
+    }
 
     await docRef.update(
       result.isNewMember
@@ -211,6 +227,7 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
             }
           : <String, Object?>{'members.$memberUid.name': result.member.name},
     );
+    _cachedHouseholds[result.household.id] = result.household;
     return result.household;
   }
 
@@ -247,11 +264,13 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
       };
       if (updates.isNotEmpty) transaction.update(householdDocRef, updates);
 
-      return existing.copyWith(
+      final updated = existing.copyWith(
         schedule: schedule,
         dailyTreatLimit: dailyTreatLimit,
         petName: cleanPetName,
       );
+      _cachedHouseholds[updated.id] = updated;
+      return updated;
     });
   }
 
@@ -264,52 +283,98 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
     bool isExtraMeal = false,
   }) async {
     final householdDocRef = _householdsRef.doc(householdId);
-    return _firestore.runTransaction<FeedingEvent>((transaction) async {
-      final householdSnap = await transaction.get(householdDocRef);
-      if (!householdSnap.exists || householdSnap.data() == null) {
-        throw StateError('Household $householdId not found.');
+    Future<FeedingEvent> runMealTransaction() => _firestore.runTransaction<FeedingEvent>(
+          (transaction) async {
+            final householdSnap = await transaction.get(householdDocRef);
+            if (!householdSnap.exists || householdSnap.data() == null) {
+              throw StateError('Household $householdId not found.');
+            }
+
+            final household = FirestoreHouseholdMapper.householdFromFirestore(
+              householdSnap.id,
+              householdSnap.data()!,
+            );
+            _cachedHouseholds[householdId] = household;
+            final window = ActiveMealWindow.forTime(now, schedule: household.schedule);
+
+            if (!isExtraMeal) {
+              final deterministicDocRef =
+                  householdDocRef.collection('feedings').doc(window.deterministicId);
+              final existingFeedingSnap = await transaction.get(deterministicDocRef);
+              if (existingFeedingSnap.exists && existingFeedingSnap.data() != null) {
+                return FirestoreHouseholdMapper.feedingFromFirestore(
+                  existingFeedingSnap.id,
+                  existingFeedingSnap.data()!,
+                );
+              }
+              final cached = household.feedingForWindow(window);
+              if (cached != null) return cached;
+            }
+
+            final newEvent = HouseholdStatePolicy.buildFeedingEvent(
+              window: window,
+              fedByUid: fedByUid,
+              fedByName: fedByName,
+              now: now,
+              isExtraMeal: isExtraMeal,
+            );
+
+            final updatedTodayMeals = Map<String, FeedingEvent>.of(household.todayMeals);
+            if (!isExtraMeal) updatedTodayMeals[newEvent.id] = newEvent;
+            final prunedTodayMeals = HouseholdStatePolicy.pruneTodayMeals(updatedTodayMeals, now);
+
+            final eventPayload = FirestoreHouseholdMapper.feedingToFirestoreMap(newEvent);
+            transaction.set(householdDocRef.collection('feedings').doc(newEvent.id), eventPayload);
+            transaction.update(householdDocRef, <String, Object?>{
+              'lastFeeding': eventPayload,
+              'todayMeals': FirestoreHouseholdMapper.todayMealsToFirestoreMap(prunedTodayMeals),
+            });
+            return newEvent;
+          },
+        );
+
+    if (isExtraMeal) {
+      return runMealTransaction();
+    }
+
+    try {
+      return await runMealTransaction().timeout(const Duration(seconds: 4));
+    } on Object catch (e) {
+      if (!FirestoreOfflineFeedingHelper.isOfflineTransactionError(e)) {
+        rethrow;
       }
-
-      final household = FirestoreHouseholdMapper.householdFromFirestore(
-        householdSnap.id,
-        householdSnap.data()!,
-      );
-      final window = ActiveMealWindow.forTime(now, schedule: household.schedule);
-
-      if (!isExtraMeal) {
-        final deterministicDocRef =
-            householdDocRef.collection('feedings').doc(window.deterministicId);
-        final existingFeedingSnap = await transaction.get(deterministicDocRef);
-        if (existingFeedingSnap.exists && existingFeedingSnap.data() != null) {
-          return FirestoreHouseholdMapper.feedingFromFirestore(
-            existingFeedingSnap.id,
-            existingFeedingSnap.data()!,
-          );
+      var cached = _cachedHouseholds[householdId];
+      if (cached == null) {
+        try {
+          final cacheSnap = await householdDocRef.get(const GetOptions(source: Source.cache));
+          if (cacheSnap.exists && cacheSnap.data() != null) {
+            cached = FirestoreHouseholdMapper.householdFromFirestore(
+              cacheSnap.id,
+              cacheSnap.data()!,
+            );
+          }
+        } on Object {
+          // Cache miss: rethrow the original offline error below.
         }
-        final cached = household.feedingForWindow(window);
-        if (cached != null) return cached;
       }
+      if (cached == null) rethrow;
 
-      final newEvent = HouseholdStatePolicy.buildFeedingEvent(
-        window: window,
+      final offlineEvent = await FirestoreOfflineFeedingHelper.logRegularMealOfflineBatch(
+        firestore: _firestore,
+        householdId: householdId,
+        cachedHousehold: cached,
         fedByUid: fedByUid,
         fedByName: fedByName,
         now: now,
-        isExtraMeal: isExtraMeal,
       );
-
-      final updatedTodayMeals = Map<String, FeedingEvent>.of(household.todayMeals);
-      if (!isExtraMeal) updatedTodayMeals[newEvent.id] = newEvent;
-      final prunedTodayMeals = HouseholdStatePolicy.pruneTodayMeals(updatedTodayMeals, now);
-
-      final eventPayload = FirestoreHouseholdMapper.feedingToFirestoreMap(newEvent);
-      transaction.set(householdDocRef.collection('feedings').doc(newEvent.id), eventPayload);
-      transaction.update(householdDocRef, <String, Object?>{
-        'lastFeeding': eventPayload,
-        'todayMeals': FirestoreHouseholdMapper.todayMealsToFirestoreMap(prunedTodayMeals),
-      });
-      return newEvent;
-    });
+      final updatedMeals = Map<String, FeedingEvent>.of(cached.todayMeals)
+        ..[offlineEvent.id] = offlineEvent;
+      _cachedHouseholds[householdId] = cached.copyWith(
+        lastFeeding: offlineEvent,
+        todayMeals: HouseholdStatePolicy.pruneTodayMeals(updatedMeals, now),
+      );
+      return offlineEvent;
+    }
   }
 
   @override
@@ -464,5 +529,38 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
             .toList(growable: false),
       });
     });
+  }
+
+  @override
+  Future<void> upsertDeviceRegistration({
+    required String householdId,
+    required String installationId,
+    required String memberUid,
+    required String fcmToken,
+    required String platform,
+    required bool treatAlertsEnabled,
+  }) async {
+    final normalizedPlatform = switch (platform.trim().toLowerCase()) {
+      'ios' => 'ios',
+      'web' => 'web',
+      _ => 'android',
+    };
+    await _householdsRef.doc(householdId).collection('devices').doc(installationId).set(
+      <String, Object?>{
+        'uid': memberUid,
+        'token': fcmToken,
+        'platform': normalizedPlatform,
+        'treatAlertsEnabled': treatAlertsEnabled,
+        'updatedAt': Timestamp.fromDate(DateTime.now()),
+      },
+    );
+  }
+
+  @override
+  Future<void> removeDeviceRegistration({
+    required String householdId,
+    required String installationId,
+  }) async {
+    await _householdsRef.doc(householdId).collection('devices').doc(installationId).delete();
   }
 }
