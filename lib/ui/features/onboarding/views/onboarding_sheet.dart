@@ -11,6 +11,7 @@ import '../../settings/views/household_settings_sheet.dart';
 import '../widgets/pack_hq_appearance_card.dart';
 import '../widgets/pack_hq_header_and_form.dart';
 import '../widgets/pack_hq_info_cards.dart';
+import '../widgets/pack_hq_nfc_writer_card.dart';
 import '../widgets/pack_hq_notifications_card.dart';
 import '../widgets/scoop_holder_card.dart';
 
@@ -18,8 +19,10 @@ export '../widgets/pack_hq_appearance_card.dart' show PackHqAppearanceCard;
 export '../widgets/pack_hq_header_and_form.dart' show PackHqHeaderCard, PackHqSetupFormCard;
 export '../widgets/pack_hq_info_cards.dart'
     show PackHqSmartLinksSection, ScheduleAndTreatGoalCard, SmartPassCard;
+export '../widgets/pack_hq_nfc_writer_card.dart' show PackHqNfcWriterCard;
 export '../widgets/pack_hq_notifications_card.dart' show PackHqNotificationsCard;
 export '../widgets/scoop_holder_card.dart' show CustomScoopHolderDialog, ScoopHolderCard;
+export 'nfc_sticker_writer_sheet.dart' show NfcStickerWriterSheet;
 
 /// Modal bottom sheet ("Pack HQ") allowing Keni or Ashley to configure meal schedules &
 /// treat goals, switch theme appearance, choose device Scoop Holder, inspect SNOOP-CAM,
@@ -33,6 +36,8 @@ class OnboardingSheet extends StatefulWidget {
   static const Key appearanceCardKey = PackHqAppearanceCard.cardKey;
   static const Key notificationsCardKey = PackHqNotificationsCard.cardKey;
   static const Key treatAlertsToggleKey = PackHqNotificationsCard.treatAlertsToggleKey;
+  static const Key nfcWriterCardKey = PackHqNfcWriterCard.cardKey;
+  static const Key openNfcWriterButtonKey = PackHqNfcWriterCard.programButtonKey;
   static const Key scoopHolderCardKey = ScoopHolderCard.cardKey;
   static const Key keniPersonaChipKey = ScoopHolderCard.keniChipKey;
   static const Key ashleyPersonaChipKey = ScoopHolderCard.ashleyChipKey;
@@ -273,7 +278,6 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
         final rawPetName = household?.petName.trim() ?? '';
         final petName = rawPetName.isEmpty ? 'Snoop' : rawPetName;
         final joinCode = household?.joinCode ?? 'SNOOP4';
-        final householdId = household?.id ?? 'household_snoop_01';
 
         return Center(
           heightFactor: 1.0,
@@ -352,6 +356,8 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
                     const PackHqAppearanceCard(),
                     const SizedBox(height: 14),
                     PackHqNotificationsCard(viewModel: widget.viewModel),
+                    const SizedBox(height: 14),
+                    PackHqNfcWriterCard(viewModel: widget.viewModel),
                     if (widget.viewModel.widgetSnapshot != null) ...<Widget>[
                       const SizedBox(height: 14),
                       HomeWidgetPreviewCard(
@@ -365,7 +371,6 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
                     const SizedBox(height: 18),
                     PackHqSmartLinksSection(
                       joinUri: WhofedsnoopDeepLink.buildJoinUri(joinCode),
-                      nfcTapUri: WhofedsnoopDeepLink.buildNfcTapUri(householdId),
                       sitterUri: WhofedsnoopDeepLink.buildSitterPassUri(joinCode),
                       copiedBannerMessage: _copiedLinkMessage,
                       onCopyLink: _copyLink,

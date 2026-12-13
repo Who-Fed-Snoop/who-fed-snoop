@@ -13,6 +13,7 @@ import '../../settings/views/household_settings_sheet.dart';
 import '../../treats/views/treat_jar_card.dart';
 import '../view_models/feeder_view_model.dart';
 import '../widgets/belly_log_history_section.dart';
+import '../widgets/claim_nfc_tag_dialog.dart';
 import '../widgets/feeder_banners.dart';
 import '../widgets/hero_status_and_feed_card.dart';
 
@@ -52,6 +53,7 @@ class _FeederViewState extends State<FeederView> {
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _undoBarKey = GlobalKey();
   bool _isScoopPromptOpen = false;
+  bool _isClaimTagDialogOpen = false;
   bool _promptCheckScheduled = false;
   String? _lastSnackError;
   int _celebrationTick = 0;
@@ -82,7 +84,8 @@ class _FeederViewState extends State<FeederView> {
   }
 
   void _handleViewModelChanged() {
-    if (widget.viewModel.needsScoopHolderPrompt && !_isScoopPromptOpen) {
+    if ((widget.viewModel.needsScoopHolderPrompt && !_isScoopPromptOpen) ||
+        (widget.viewModel.pendingUnclaimedTagToken != null && !_isClaimTagDialogOpen)) {
       _schedulePromptCheck();
     }
     final currentError = widget.viewModel.errorMessage;
@@ -172,8 +175,13 @@ class _FeederViewState extends State<FeederView> {
     _promptCheckScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _promptCheckScheduled = false;
-      _maybeShowScoopHolderPrompt();
+      _maybeShowDialogs();
     });
+  }
+
+  Future<void> _maybeShowDialogs() async {
+    await _maybeShowScoopHolderPrompt();
+    await _maybeShowClaimTagDialog();
   }
 
   Future<void> _maybeShowScoopHolderPrompt() async {
@@ -194,6 +202,33 @@ class _FeederViewState extends State<FeederView> {
       );
     } finally {
       _isScoopPromptOpen = false;
+    }
+  }
+
+  Future<void> _maybeShowClaimTagDialog() async {
+    final token = widget.viewModel.pendingUnclaimedTagToken;
+    if (!mounted ||
+        _isClaimTagDialogOpen ||
+        _isScoopPromptOpen ||
+        token == null ||
+        widget.viewModel.isLoading ||
+        widget.viewModel.household == null ||
+        widget.viewModel.needsScoopHolderPrompt) {
+      return;
+    }
+
+    _isClaimTagDialogOpen = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => ClaimNfcTagDialog(
+          viewModel: widget.viewModel,
+          tagToken: token,
+        ),
+      );
+    } finally {
+      _isClaimTagDialogOpen = false;
     }
   }
 
@@ -268,7 +303,9 @@ class _FeederViewState extends State<FeederView> {
         final logYesterday =
             logicalDate == window.windowDate ? windowYesterday : _previousCalendarDate(logicalDate);
 
-        final recentNfcTap = viewModel.partnerNotificationBanner?.contains('Tap-to-Feed') ?? false;
+        final bannerText = viewModel.partnerNotificationBanner;
+        final recentNfcTap = bannerText != null &&
+            (bannerText.contains('Snoop Tap Tag') || bannerText.contains('Tap-to-Feed'));
         final mood = SnoopMoodResolver.resolve(
           isFed: isFed,
           now: viewModel.currentNow,

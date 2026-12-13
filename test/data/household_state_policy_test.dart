@@ -512,8 +512,12 @@ void main() {
       expect(joinedCode, equals('SNOOP4'));
       expect(joinedMember, equals('Keni'));
 
-      await coordinator.handleUri(Uri.parse('https://whofedsnoop.com/tap/household_snoop_01'));
+      await coordinator.handleUri(Uri.parse('https://whofedsnoop.com/t/SNOOPBIN0001'));
       expect(tapLogs, equals(1));
+      expect(banners.last, contains('Snoop Tap Tag'));
+
+      await coordinator.handleWidgetFeedAction('household_snoop_01');
+      expect(tapLogs, equals(2));
       expect(banners.last, contains('Instant Tap-to-Feed'));
 
       await coordinator.handleUri(Uri.parse('https://whofedsnoop.com/s/SNOOP4'));

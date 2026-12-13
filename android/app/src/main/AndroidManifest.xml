@@ -30,7 +30,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
 
-            <!-- Android App Links for whofedsnoop.com (/join/*, /h/*, /tap/*, /s/*) -->
+            <!-- Android App Links for whofedsnoop.com (/join/*, /h/*, /t/*, /s/*) -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -43,8 +43,8 @@
             <intent-filter>
                 <action android:name="android.nfc.action.NDEF_DISCOVERED" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="https" android:host="whofedsnoop.com" android:pathPrefix="/tap" />
-                <data android:scheme="https" android:host="www.whofedsnoop.com" android:pathPrefix="/tap" />
+                <data android:scheme="https" android:host="whofedsnoop.com" android:pathPrefix="/t/" />
+                <data android:scheme="https" android:host="www.whofedsnoop.com" android:pathPrefix="/t/" />
             </intent-filter>
         </activity>
 

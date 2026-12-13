@@ -58,7 +58,7 @@ jobs:
         run: flutter pub get
 
       - name: Run Android Gradle debug unit tests
-        run: ./android/gradlew -p android --no-daemon testDebugUnitTest
+        run: ./android/gradlew -p android --no-daemon :app:testDebugUnitTest
 
   functions_and_rules:
     name: Functions Build, Unit Tests & Firestore Rules Emulator

@@ -319,13 +319,23 @@ void main() {
       expect(parsed.targetId, equals('household_snoop_01'));
     });
 
-    test('parses NFC food-bin sticker link /tap/household_snoop_01', () {
-      final uri = Uri.parse('https://www.whofedsnoop.com/tap/household_snoop_01');
-      final parsed = WhofedsnoopDeepLink.tryParse(uri);
+    test('parses unified NFC sticker link /t/{tagToken} and rejects retired /tap/*', () {
+      final built = WhofedsnoopDeepLink.buildNfcTagUri('snoopbin0001');
+      expect(built.toString(), equals('https://whofedsnoop.com/t/SNOOPBIN0001'));
 
+      final parsed = WhofedsnoopDeepLink.tryParse(
+        Uri.parse('https://www.whofedsnoop.com/t/snoopbin0001'),
+      );
       expect(parsed, isNotNull);
-      expect(parsed!.kind, equals(DeepLinkKind.nfcTapToFeed));
-      expect(parsed.targetId, equals('household_snoop_01'));
+      expect(parsed!.kind, equals(DeepLinkKind.nfcTag));
+      expect(parsed.targetId, equals('SNOOPBIN0001'));
+
+      // Invalid short token (<8 chars) & retired /tap route are ignored safely.
+      expect(WhofedsnoopDeepLink.tryParse(Uri.parse('https://whofedsnoop.com/t/short')), isNull);
+      expect(
+        WhofedsnoopDeepLink.tryParse(Uri.parse('https://whofedsnoop.com/tap/household_snoop_01')),
+        isNull,
+      );
     });
 
     test('parses dog sitter web pass /s/sitter_xyz', () {

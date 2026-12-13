@@ -81,6 +81,15 @@ rules_version = '2';
 //      - treatAlertsEnabled: bool (required) - Whether this device receives treat push alerts
 //      - updatedAt: timestamp (required) - Last registration/update timestamp
 //
+// 5. Collection: nfcTags/{tagToken}
+//    Document ID: tagToken (8..32 chars matching ^[A-Za-z0-9_-]{8,32}$)
+//    Fields:
+//      - householdId: string or null (required key, nullable until claimed, 1..128 chars when claimed, immutable once claimed) - Owning household ID
+//      - claimedByUid: string or null (required key, nullable until claimed, 1..128 chars when claimed, must match request.auth.uid on claim, immutable once claimed) - Claiming user UID
+//      - label: string or null (optional/nullable, 0..40 chars) - Optional human-readable sticker label
+//      - createdAt: timestamp (required, immutable on update) - Tag registration/creation timestamp
+//      - claimedAt: timestamp or null (required key, nullable until claimed, immutable once claimed) - Claim timestamp
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -147,6 +156,11 @@ service cloud.firestore {
       return isAuthenticated() &&
              exists(/databases/$(database)/documents/households/$(householdId)) &&
              request.auth.uid in get(/databases/$(database)/documents/households/$(householdId)).data.members;
+    }
+
+    // Validate NFC tag token document ID format (8..32 URL-safe ASCII characters)
+    function isValidTagToken(tagToken) {
+      return tagToken.matches('^[A-Za-z0-9_-]{8,32}$');
     }
 
     // ===============================================================
@@ -446,6 +460,30 @@ service cloud.firestore {
              data.updatedAt is timestamp;
     }
 
+    // Validate an NFC tag registry document in nfcTags/{tagToken}
+    function isValidNfcTag(data) {
+      return hasRequiredFields(['householdId', 'claimedByUid', 'createdAt', 'claimedAt']) &&
+             hasOnlyAllowedFields(['householdId', 'claimedByUid', 'label', 'createdAt', 'claimedAt']) &&
+             data.createdAt is timestamp &&
+             (data.get('label', null) == null ||
+              (data.label is string && data.label.size() <= 40)) &&
+             (
+               (data.householdId == null &&
+                data.claimedByUid == null &&
+                data.claimedAt == null) ||
+               (data.householdId is string &&
+                data.householdId.size() >= 1 &&
+                data.householdId.size() <= 128 &&
+                data.householdId != '.' &&
+                data.householdId != '..' &&
+                data.householdId.matches('^[^/]+$') &&
+                data.claimedByUid is string &&
+                data.claimedByUid.size() >= 1 &&
+                data.claimedByUid.size() <= 128 &&
+                data.claimedAt is timestamp)
+             );
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -529,6 +567,54 @@ service cloud.firestore {
         allow delete: if isHouseholdMember(householdId) &&
                          resource.data.uid == request.auth.uid;
       }
+    }
+
+    match /nfcTags/{tagToken} {
+      // Never allow enumerating NFC tags
+      allow list: if false;
+
+      // Allow authenticated users to inspect an unregistered/unclaimed token, or members to read their household's claimed tag.
+      // Non-members reading another household's claimed tag receive PERMISSION_DENIED with zero household/pet data leak.
+      allow get: if isAuthenticated() &&
+                    isValidTagToken(tagToken) &&
+                    (resource == null ||
+                     resource.data.get('householdId', null) == null ||
+                     (resource.data.householdId is string &&
+                      isHouseholdMember(resource.data.householdId)));
+
+      // Allow authenticated household members to register and claim a new NFC tag token for their household
+      allow create: if isAuthenticated() &&
+                       isValidTagToken(tagToken) &&
+                       isValidNfcTag(request.resource.data) &&
+                       request.resource.data.householdId != null &&
+                       request.resource.data.claimedByUid == request.auth.uid &&
+                       isHouseholdMember(request.resource.data.householdId);
+
+      // Allow claiming an existing pre-minted unclaimed tag, or updating a claimed tag's label by a household member
+      // while keeping createdAt, householdId, claimedByUid, and claimedAt immutable once claimed.
+      allow update: if isAuthenticated() &&
+                       isValidTagToken(tagToken) &&
+                       isValidNfcTag(request.resource.data) &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       (
+                         (resource.data.get('householdId', null) == null &&
+                          request.resource.data.householdId != null &&
+                          request.resource.data.claimedByUid == request.auth.uid &&
+                          isHouseholdMember(request.resource.data.householdId)) ||
+                         (resource.data.get('householdId', null) != null &&
+                          resource.data.householdId is string &&
+                          isHouseholdMember(resource.data.householdId) &&
+                          request.resource.data.householdId == resource.data.householdId &&
+                          request.resource.data.claimedByUid == resource.data.claimedByUid &&
+                          request.resource.data.claimedAt == resource.data.claimedAt)
+                       );
+
+      // Allow household members to unlink/delete a claimed NFC tag belonging to their household
+      allow delete: if isAuthenticated() &&
+                       resource != null &&
+                       resource.data.get('householdId', null) != null &&
+                       resource.data.householdId is string &&
+                       isHouseholdMember(resource.data.householdId);
     }
 
     // Default deny all other paths

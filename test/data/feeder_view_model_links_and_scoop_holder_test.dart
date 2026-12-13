@@ -10,9 +10,9 @@ import 'package:who_fed_snoop/ui/features/feeder/view_models/feeder_view_model.d
 import '../helpers/controllable_household_repository.dart';
 
 void main() {
-  group('FeederViewModel — Deep Links (/tap, /join, /s), Web Hash & Stream Errors', () {
+  group('FeederViewModel — Deep Links (/t, /join, /s), Web Hash & Stream Errors', () {
     test(
-      'cold-start /tap waits for household load, rejects wrong householdId, and suppresses banner on error (#12 Bug 6B)',
+      'cold-start /t waits for household load, widget feed rejects wrong householdId, and suppresses banner on error (#12 Bug 6B)',
       () async {
         final fixedNow = DateTime(2026, 11, 8, 8, 30);
         final inner = InMemoryHouseholdRepository(initialClock: fixedNow);
@@ -28,14 +28,14 @@ void main() {
           inner.dispose();
         });
 
-        // Trigger /tap BEFORE watchHousehold has emitted its first snapshot
+        // Trigger /t BEFORE watchHousehold has emitted its first snapshot
         final tapFuture = vm.handleIncomingUri(
-          Uri.parse('https://whofedsnoop.com/tap/household_snoop_01'),
+          Uri.parse('https://whofedsnoop.com/t/SNOOPBIN0001'),
         );
         await Future<void>.delayed(Duration.zero);
         expect(vm.isLoading, isTrue);
 
-        // Release initial household snapshot -> /tap now logs Breakfast cleanly!
+        // Release initial household snapshot -> /t now logs Breakfast cleanly!
         controlled.watchHouseholdGate!.complete();
         await tapFuture;
         await flushMicrotasks();
@@ -43,21 +43,19 @@ void main() {
         expect(vm.isCurrentWindowFed, isTrue);
         expect(
           vm.partnerNotificationBanner,
-          contains('Instant Tap-to-Feed: Logged Breakfast for Snoop!'),
+          contains('Snoop Tap Tag: Logged Breakfast for Snoop!'),
         );
 
-        // Wrong household ID -> sets errorMessage and does NOT overwrite banner with fake success
+        // Wrong household ID via widget feed -> sets errorMessage and does NOT overwrite banner with fake success
         vm.dismissPartnerBanner();
-        await vm.handleIncomingUri(
-          Uri.parse('https://whofedsnoop.com/tap/nonexistent_household_99'),
-        );
+        await vm.handleWidgetFeedAction('nonexistent_household_99');
         expect(vm.errorMessage, contains('nonexistent_household_99'));
         expect(vm.partnerNotificationBanner, isNull);
 
-        // Already-fed /tap reports 'already logged' instead of claiming a new log (#fb-006)
+        // Already-fed /t reports 'already logged' instead of claiming a new log (#fb-006)
         vm.dismissError();
         await vm.handleIncomingUri(
-          Uri.parse('https://whofedsnoop.com/tap/household_snoop_01'),
+          Uri.parse('https://whofedsnoop.com/t/SNOOPBIN0001'),
         );
         expect(vm.partnerNotificationBanner, contains('already logged by Keni'));
 
@@ -318,9 +316,9 @@ void main() {
         });
         await flushMicrotasks();
 
-        // Launch via NFC /tap while unbound -> waits for binding rather than logging as Keni
+        // Launch via NFC /t while unbound -> waits for binding rather than logging as Keni
         final tapFuture = vm.handleIncomingUri(
-          Uri.parse('https://whofedsnoop.com/tap/household_snoop_01'),
+          Uri.parse('https://whofedsnoop.com/t/SNOOPBIN0001'),
         );
         await flushMicrotasks();
         expect(vm.isCurrentWindowFed, isFalse);

@@ -57,4 +57,17 @@ class WidgetContentFormatterTest {
         assertTrue(wideFed.showSubheadline)
         assertEquals("I Fed Snoop", wideFed.buttonText)
     }
+
+    @Test
+    fun widgetFeedActionConstants_areExplicitAndDistinctFromDeepLinks() {
+        assertEquals(
+            "com.whofedsnoop.who_fed_snoop.ACTION_WIDGET_FEED",
+            MainActivity.ACTION_WIDGET_FEED
+        )
+        assertEquals(
+            "com.whofedsnoop.who_fed_snoop.EXTRA_HOUSEHOLD_ID",
+            MainActivity.EXTRA_WIDGET_HOUSEHOLD_ID
+        )
+        assertFalse(MainActivity.ACTION_WIDGET_FEED.contains("/tap"))
+    }
 }

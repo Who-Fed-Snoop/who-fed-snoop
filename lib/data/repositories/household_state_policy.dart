@@ -16,6 +16,8 @@ abstract final class HouseholdStatePolicy {
   static const String ashleyUid = 'uid_ashley';
   static const String defaultPetName = 'Snoop';
   static const int defaultDailyTreatLimit = 4;
+  static const String crockfordBase32Alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  static final RegExp nfcTagTokenPattern = RegExp(r'^[A-Za-z0-9_-]{8,32}$');
 
   static int _idSequence = 0;
 
@@ -323,5 +325,26 @@ abstract final class HouseholdStatePolicy {
         petName.toUpperCase().replaceAll(RegExp(r'[^A-Z]'), '').padRight(4, 'X').substring(0, 4);
     final digits = ((random ?? Random()).nextInt(90) + 10).toString();
     return '$letters$digits';
+  }
+
+  /// Returns `true` when [token] satisfies the `/nfcTags/{tagToken}` rules constraint (`8..32` URL-safe chars).
+  static bool isValidNfcTagToken(String token) => nfcTagTokenPattern.hasMatch(token.trim());
+
+  /// Mints an unambiguous Crockford Base32 NFC tag token (`12` chars by default) for `/t/{tagToken}`.
+  static String generateNfcTagToken({int length = 12, Random? random}) {
+    final rng = random ?? _safeSecureRandom();
+    final buffer = StringBuffer();
+    for (var i = 0; i < length; i += 1) {
+      buffer.write(crockfordBase32Alphabet[rng.nextInt(crockfordBase32Alphabet.length)]);
+    }
+    return buffer.toString();
+  }
+
+  static Random _safeSecureRandom() {
+    try {
+      return Random.secure();
+    } on UnsupportedError {
+      return Random();
+    }
   }
 }

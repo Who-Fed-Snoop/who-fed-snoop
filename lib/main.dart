@@ -136,8 +136,9 @@ Future<void> main() async {
   );
 
   // Connect Android App Links / NFC / Home Screen Widget button & Web URL routing
-  final initialUri = await widgetSyncService.initDeepLinkBridge(
+  final bridgeLaunch = await widgetSyncService.initDeepLinkBridge(
     onDeepLinkReceived: viewModel.handleIncomingUri,
+    onWidgetFeedRequested: viewModel.handleWidgetFeedAction,
   );
 
   runApp(
@@ -147,8 +148,13 @@ Future<void> main() async {
     ),
   );
 
-  if (initialUri != null) {
-    unawaited(viewModel.handleIncomingUri(initialUri));
+  if (bridgeLaunch.initialWidgetFeedHouseholdId != null) {
+    unawaited(
+      viewModel.handleWidgetFeedAction(bridgeLaunch.initialWidgetFeedHouseholdId!),
+    );
+  }
+  if (bridgeLaunch.initialUri != null) {
+    unawaited(viewModel.handleIncomingUri(bridgeLaunch.initialUri!));
   }
   unawaited(
     pushNotificationService.initialize(

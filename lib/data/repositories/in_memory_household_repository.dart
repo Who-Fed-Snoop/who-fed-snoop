@@ -7,6 +7,7 @@ import '../../domain/models/feeding_event.dart';
 import '../../domain/models/household.dart';
 import '../../domain/models/meal_period.dart';
 import '../../domain/models/meal_schedule.dart';
+import '../../domain/models/nfc_tag.dart';
 import '../../domain/models/treat_event.dart';
 import 'household_repository.dart';
 import 'household_state_policy.dart';
@@ -24,11 +25,13 @@ class InMemoryHouseholdRepository implements HouseholdRepository {
   final Map<String, List<TreatEvent>> _treatsByHousehold = <String, List<TreatEvent>>{};
   final Map<String, Map<String, Map<String, Object?>>> _devicesByHousehold =
       <String, Map<String, Map<String, Object?>>>{};
+  final Map<String, NfcTag> _nfcTags = <String, NfcTag>{};
 
   final StreamController<String> _changeController = StreamController<String>.broadcast();
 
   static const String defaultHouseholdId = HouseholdStatePolicy.defaultHouseholdId;
   static const String defaultJoinCode = HouseholdStatePolicy.defaultJoinCode;
+  static const String defaultNfcTagToken = 'SNOOPBIN0001';
   static const String keniUid = HouseholdStatePolicy.keniUid;
   static const String ashleyUid = HouseholdStatePolicy.ashleyUid;
 
@@ -91,6 +94,14 @@ class InMemoryHouseholdRepository implements HouseholdRepository {
     );
     _feedingsByHousehold[defaultHouseholdId] = <FeedingEvent>[dinnerEvent, breakfastEvent];
     _treatsByHousehold[defaultHouseholdId] = <TreatEvent>[];
+    _nfcTags[defaultNfcTagToken] = NfcTag(
+      token: defaultNfcTagToken,
+      householdId: defaultHouseholdId,
+      claimedByUid: keniUid,
+      label: 'Kibble Bin',
+      createdAt: yesterdayMorning,
+      claimedAt: yesterdayMorning,
+    );
   }
 
   @override
@@ -401,6 +412,79 @@ class InMemoryHouseholdRepository implements HouseholdRepository {
       Map<String, Map<String, Object?>>.unmodifiable(
         _devicesByHousehold[householdId] ?? const <String, Map<String, Object?>>{},
       );
+
+  @visibleForTesting
+  void seedNfcTag(NfcTag tag) {
+    _nfcTags[tag.token.trim().toUpperCase()] = tag;
+  }
+
+  @override
+  Future<NfcTagLookupResult> lookupNfcTag({
+    required String tagToken,
+    required String requestingUid,
+  }) async {
+    final normalized = tagToken.trim().toUpperCase();
+    final tag = _nfcTags[normalized];
+    if (tag == null || !tag.isClaimed) {
+      return NfcTagUnclaimed(normalized);
+    }
+    final household = _households[tag.householdId];
+    if (household == null || !household.members.containsKey(requestingUid)) {
+      return NfcTagBelongsToAnotherPack(normalized);
+    }
+    return NfcTagFound(tag);
+  }
+
+  @override
+  Future<NfcTag> claimNfcTag({
+    required String tagToken,
+    required String householdId,
+    required String claimedByUid,
+    String? label,
+  }) async {
+    final normalized = tagToken.trim().toUpperCase();
+    if (!HouseholdStatePolicy.isValidNfcTagToken(normalized)) {
+      throw ArgumentError('Invalid NFC tag token "$normalized".');
+    }
+    final household = _requireHousehold(householdId);
+    if (!household.members.containsKey(claimedByUid)) {
+      throw StateError('Only household members can claim a Snoop Tap Tag.');
+    }
+    final existing = _nfcTags[normalized];
+    if (existing != null && existing.isClaimed && existing.householdId != householdId) {
+      throw StateError('This sticker belongs to another pack.');
+    }
+    final now = DateTime.now();
+    final trimmedLabel = label?.trim();
+    final cleanLabel = (trimmedLabel != null && trimmedLabel.isNotEmpty)
+        ? HouseholdStatePolicy.sanitizeName(trimmedLabel, fallback: 'Kibble Bin', maxLength: 40)
+        : existing?.label;
+    final claimed = NfcTag(
+      token: normalized,
+      householdId: householdId,
+      claimedByUid: claimedByUid,
+      label: cleanLabel,
+      createdAt: existing?.createdAt ?? now,
+      claimedAt: existing?.claimedAt ?? now,
+    );
+    _nfcTags[normalized] = claimed;
+    return claimed;
+  }
+
+  @override
+  Future<void> unlinkNfcTag({
+    required String tagToken,
+    required String requestingUid,
+  }) async {
+    final normalized = tagToken.trim().toUpperCase();
+    final existing = _nfcTags[normalized];
+    if (existing == null || !existing.isClaimed) return;
+    final household = _households[existing.householdId];
+    if (household == null || !household.members.containsKey(requestingUid)) {
+      throw StateError('Only household members can unlink a Snoop Tap Tag.');
+    }
+    _nfcTags.remove(normalized);
+  }
 
   /// Retains regular meals from the last 48 hours, capped at 25 entries (`<= 30` rule limit).
   static Map<String, FeedingEvent> pruneTodayMeals(

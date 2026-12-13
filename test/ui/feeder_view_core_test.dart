@@ -146,9 +146,9 @@ void main() {
       Navigator.of(tester.element(find.byType(OnboardingSheet))).pop();
       await tester.pumpAndSettle();
 
-      // 2. Trigger NFC / Widget 1-tap feed link (/tap/household_snoop_01)
+      // 2. Trigger unified Snoop Tap Tag link (/t/SNOOPBIN0001)
       await viewModel.handleIncomingUri(
-        Uri.parse('https://whofedsnoop.com/tap/household_snoop_01'),
+        Uri.parse('https://whofedsnoop.com/t/SNOOPBIN0001'),
       );
       await tester.pump();
 
@@ -218,8 +218,8 @@ void main() {
       expect(find.textContaining('100% Handsome'), findsOneWidget);
       expect(find.textContaining('Professional Goofball'), findsOneWidget);
       expect(find.byType(HomeWidgetPreviewCard), findsOneWidget);
+      expect(find.byKey(OnboardingSheet.nfcWriterCardKey), findsOneWidget);
       expect(find.text('Partner Invite Link'), findsOneWidget);
-      expect(find.text('NFC Food-Bin Sticker URL'), findsOneWidget);
       expect(find.text('Dog Sitter Web Pass'), findsOneWidget);
       expect(tester.takeException(), isNull);
 

@@ -4,6 +4,7 @@ import 'package:who_fed_snoop/data/repositories/household_repository.dart';
 import 'package:who_fed_snoop/domain/models/feeding_event.dart';
 import 'package:who_fed_snoop/domain/models/household.dart';
 import 'package:who_fed_snoop/domain/models/meal_window.dart';
+import 'package:who_fed_snoop/domain/models/nfc_tag.dart';
 import 'package:who_fed_snoop/domain/models/treat_event.dart';
 
 /// Test repository wrapper supporting controllable stream delays, slow writes,
@@ -38,6 +39,9 @@ class ControllableHouseholdRepository implements HouseholdRepository {
   int createCallCount = 0;
   int upsertDeviceCalls = 0;
   int removeDeviceCalls = 0;
+  int lookupNfcTagCalls = 0;
+  int claimNfcTagCalls = 0;
+  int unlinkNfcTagCalls = 0;
 
   @override
   Stream<Household?> watchHousehold(String householdId) async* {
@@ -285,6 +289,46 @@ class ControllableHouseholdRepository implements HouseholdRepository {
     return _delegate.removeDeviceRegistration(
       householdId: householdId,
       installationId: installationId,
+    );
+  }
+
+  @override
+  Future<NfcTagLookupResult> lookupNfcTag({
+    required String tagToken,
+    required String requestingUid,
+  }) {
+    lookupNfcTagCalls += 1;
+    return _delegate.lookupNfcTag(
+      tagToken: tagToken,
+      requestingUid: requestingUid,
+    );
+  }
+
+  @override
+  Future<NfcTag> claimNfcTag({
+    required String tagToken,
+    required String householdId,
+    required String claimedByUid,
+    String? label,
+  }) {
+    claimNfcTagCalls += 1;
+    return _delegate.claimNfcTag(
+      tagToken: tagToken,
+      householdId: householdId,
+      claimedByUid: claimedByUid,
+      label: label,
+    );
+  }
+
+  @override
+  Future<void> unlinkNfcTag({
+    required String tagToken,
+    required String requestingUid,
+  }) {
+    unlinkNfcTagCalls += 1;
+    return _delegate.unlinkNfcTag(
+      tagToken: tagToken,
+      requestingUid: requestingUid,
     );
   }
 }

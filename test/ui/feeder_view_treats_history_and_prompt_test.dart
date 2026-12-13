@@ -195,10 +195,8 @@ void main() {
         await tester.pump();
         expect(find.byKey(TreatJarCard.overLimitBannerKey), findsOneWidget);
 
-        // Trigger an error via mismatched /tap household ID -> ErrorBanner renders & dismisses cleanly
-        await viewModel.handleIncomingUri(
-          Uri.parse('https://whofedsnoop.com/tap/unknown_household_99'),
-        );
+        // Trigger an error via mismatched widget feed household ID -> ErrorBanner renders & dismisses cleanly
+        await viewModel.handleWidgetFeedAction('unknown_household_99');
         await tester.pump();
         final dismissErrBtn = find.byKey(FeederView.dismissErrorButtonKey);
         await bringIntoView(tester, dismissErrBtn);

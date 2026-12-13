@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../../../data/repositories/household_repository.dart';
+import '../../../../data/services/nfc_tag_writer_service.dart';
 import '../../../../data/services/push_notification_service.dart';
 import '../../../../data/services/scoop_holder_store.dart';
 import '../../../../data/services/widget_sync_service.dart';
@@ -32,13 +33,16 @@ class FeederViewModel extends ChangeNotifier {
     required WidgetSyncService widgetSyncService,
     ScoopHolderStore? scoopHolderStore,
     PushNotificationService? pushNotificationService,
+    NfcTagWriterService? nfcTagWriterService,
     String initialHouseholdId = InMemoryHouseholdRepository.defaultHouseholdId,
     String initialMemberUid = InMemoryHouseholdRepository.keniUid,
     String initialMemberName = 'Keni',
     DateTime Function()? clock,
   })  : _clock = clock ?? DateTime.now,
         _widgetSyncService = widgetSyncService,
-        _pushNotificationService = pushNotificationService {
+        _pushNotificationService = pushNotificationService,
+        _repository = repository,
+        _nfcTagWriterService = nfcTagWriterService ?? NfcTagWriterService(repository: repository) {
     _pushNotificationService?.onStatusChanged = _notifyIfActive;
     _undoController = UndoStackController(onChanged: _notifyIfActive);
     _session = HouseholdSessionController(
@@ -86,6 +90,8 @@ class FeederViewModel extends ChangeNotifier {
   final DateTime Function() _clock;
   final WidgetSyncService _widgetSyncService;
   final PushNotificationService? _pushNotificationService;
+  final HouseholdRepository _repository;
+  final NfcTagWriterService _nfcTagWriterService;
   final PartnerActivityDetector _partnerDetector = PartnerActivityDetector();
   late final UndoStackController _undoController;
   late final HouseholdSessionController _session;
@@ -95,6 +101,8 @@ class FeederViewModel extends ChangeNotifier {
   Timer? _windowTransitionTimer;
   bool _isDisposed = false;
   bool _isWindowTimerPaused = false;
+  bool _isClaimingNfcTag = false;
+  String? _pendingUnclaimedTagToken;
   String? _errorMessage;
   String? _partnerNotificationBanner;
 
@@ -109,6 +117,9 @@ class FeederViewModel extends ChangeNotifier {
   bool get supportsPushNotifications => _pushNotificationService?.isSupportedPlatform ?? false;
   bool get pushPermissionGranted => _pushNotificationService?.isPermissionGranted ?? false;
   bool get treatAlertsEnabled => _pushNotificationService?.treatAlertsEnabled ?? false;
+  NfcTagWriterService get nfcTagWriter => _nfcTagWriterService;
+  String? get pendingUnclaimedTagToken => _pendingUnclaimedTagToken;
+  bool get isClaimingNfcTag => _isClaimingNfcTag;
   bool get isLoading => _session.isLoading;
   bool get isLoggingMeal => _actions.isLoggingMeal;
   bool get isUndoing => _actions.isUndoing;
@@ -318,8 +329,71 @@ class FeederViewModel extends ChangeNotifier {
   Future<void> joinHousehold({required String joinCode, required String memberName}) =>
       _session.joinHousehold(joinCode: joinCode, memberName: memberName);
 
-  /// Processes incoming `/tap`, `/join`, and `/s` deep links via [DeepLinkCoordinator].
+  /// Processes incoming `/t`, `/h`, `/join`, and `/s` deep links via [DeepLinkCoordinator].
   Future<void> handleIncomingUri(Uri uri) => _deepLinkCoordinator.handleUri(uri);
+
+  /// Processes explicit Android Home Screen Widget Quick-Feed actions.
+  Future<void> handleWidgetFeedAction(String householdId) =>
+      _deepLinkCoordinator.handleWidgetFeedAction(householdId);
+
+  /// Dismisses any pending prompt to claim an unclaimed scanned NFC sticker.
+  void dismissPendingUnclaimedTag() {
+    if (_isDisposed || _pendingUnclaimedTagToken == null) return;
+    _pendingUnclaimedTagToken = null;
+    notifyListeners();
+  }
+
+  /// Claims [pendingUnclaimedTagToken] for the active household and optionally logs
+  /// the active meal immediately.
+  Future<bool> claimPendingNfcTag({
+    bool logMealAfterClaim = true,
+    String? label,
+    bool rethrowOnError = false,
+  }) async {
+    final token = _pendingUnclaimedTagToken;
+    final currentHousehold = household;
+    if (_isDisposed || _isClaimingNfcTag || token == null || currentHousehold == null) {
+      return false;
+    }
+
+    _isClaimingNfcTag = true;
+    if (!rethrowOnError) _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await _repository.claimNfcTag(
+        tagToken: token,
+        householdId: currentHousehold.id,
+        claimedByUid: _session.currentMemberUid,
+        label: label ?? 'Kibble Bin',
+      );
+      if (_isDisposed) return false;
+      _pendingUnclaimedTagToken = null;
+
+      if (logMealAfterClaim) {
+        final result = await _actions.markPetFedDetailed(isExtraMeal: false);
+        if (_isDisposed) return false;
+        if (result.ok && _errorMessage == null) {
+          final petName = household?.petName ?? currentHousehold.petName;
+          _partnerNotificationBanner = result.wasNewlyLogged
+              ? '🏷️ Linked Snoop Tap Tag & logged ${activeWindow.label} for $petName!'
+              : "🏷️ Linked Snoop Tap Tag — ${activeWindow.label} was already logged!";
+        }
+      } else {
+        _partnerNotificationBanner =
+            "🏷️ Linked Snoop Tap Tag to ${currentHousehold.petName}'s Kibble Bin!";
+      }
+      notifyListeners();
+      return true;
+    } on Object catch (e) {
+      if (rethrowOnError) rethrow;
+      _captureError(e);
+      return false;
+    } finally {
+      _isClaimingNfcTag = false;
+      if (!_isDisposed) notifyListeners();
+    }
+  }
 
   /// Re-evaluates the active meal window and logical date against [_clock],
   /// re-syncs the Android Home Widget, and notifies listeners.
@@ -382,6 +456,11 @@ class FeederViewModel extends ChangeNotifier {
           notifyListeners();
         },
         reportError: _captureError,
+        onUnclaimedTagScanned: (tagToken) {
+          if (_isDisposed) return;
+          _pendingUnclaimedTagToken = tagToken;
+          notifyListeners();
+        },
       );
 
   void _scheduleWindowTransitionTimer() {

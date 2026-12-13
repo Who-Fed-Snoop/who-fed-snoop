@@ -9,10 +9,13 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "com.whofedsnoop.who_fed_snoop/platform"
+        const val ACTION_WIDGET_FEED = "com.whofedsnoop.who_fed_snoop.ACTION_WIDGET_FEED"
+        const val EXTRA_WIDGET_HOUSEHOLD_ID = "com.whofedsnoop.who_fed_snoop.EXTRA_HOUSEHOLD_ID"
     }
 
     private var methodChannel: MethodChannel? = null
     private var initialDeepLink: String? = null
+    private var initialWidgetFeedHouseholdId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -20,9 +23,29 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * Extracts any incoming deep-link / NFC URI (`/tap`, `/join`, `/s`) and clears
+     * Extracts explicit Home Screen Widget Feed [ACTION_WIDGET_FEED] intents and clears
+     * the action + extra immediately so configuration changes never double-log a meal.
+     */
+    private fun consumeWidgetFeedIntent(targetIntent: Intent?): String? {
+        if (targetIntent?.action != ACTION_WIDGET_FEED) {
+            return null
+        }
+        val explicitId = targetIntent.getStringExtra(EXTRA_WIDGET_HOUSEHOLD_ID)?.trim()
+        val resolvedId = if (!explicitId.isNullOrEmpty()) {
+            explicitId
+        } else {
+            WidgetPrefsStore.read(applicationContext).householdId
+        }
+        targetIntent.action = null
+        targetIntent.removeExtra(EXTRA_WIDGET_HOUSEHOLD_ID)
+        setIntent(targetIntent)
+        return resolvedId
+    }
+
+    /**
+     * Extracts any incoming deep-link / NFC URI (`/t`, `/h`, `/join`, `/s`) and clears
      * `intent.data` immediately so configuration changes or engine recreations
-     * never re-fire a one-shot action like `/tap`.
+     * never re-fire a one-shot action like `/t`.
      */
     private fun consumeDeepLinkIntent(targetIntent: Intent?): String? {
         val dataString = targetIntent?.dataString
@@ -36,6 +59,10 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val launchedWidgetHouseholdId = consumeWidgetFeedIntent(intent)
+        if (!launchedWidgetHouseholdId.isNullOrEmpty()) {
+            initialWidgetFeedHouseholdId = launchedWidgetHouseholdId
+        }
         val launchedLink = consumeDeepLinkIntent(intent)
         if (!launchedLink.isNullOrEmpty()) {
             initialDeepLink = launchedLink
@@ -85,6 +112,11 @@ class MainActivity : FlutterActivity() {
                     initialDeepLink = null
                     result.success(link)
                 }
+                "getInitialWidgetFeedHouseholdId" -> {
+                    val householdId = initialWidgetFeedHouseholdId
+                    initialWidgetFeedHouseholdId = null
+                    result.success(householdId)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -92,6 +124,17 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val widgetHouseholdId = consumeWidgetFeedIntent(intent)
+        if (!widgetHouseholdId.isNullOrEmpty()) {
+            val channel = methodChannel
+            if (channel != null) {
+                channel.invokeMethod("onWidgetFeed", widgetHouseholdId)
+            } else {
+                initialWidgetFeedHouseholdId = widgetHouseholdId
+            }
+            return
+        }
+
         val dataString = consumeDeepLinkIntent(intent)
         if (!dataString.isNullOrEmpty()) {
             val channel = methodChannel

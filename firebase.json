@@ -20,8 +20,25 @@
     "public": "build/web",
     "ignore": [
       "firebase.json",
-      "**/.*",
+      "**/.DS_Store",
+      "**/.last_build_id",
+      "**/.git/**",
       "**/node_modules/**"
+    ],
+    "headers": [
+      {
+        "source": "/.well-known/**",
+        "headers": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=3600"
+          }
+        ]
+      }
     ],
     "rewrites": [
       {
@@ -33,7 +50,7 @@
         "destination": "/index.html"
       },
       {
-        "source": "/tap/**",
+        "source": "/t/**",
         "destination": "/index.html"
       },
       {

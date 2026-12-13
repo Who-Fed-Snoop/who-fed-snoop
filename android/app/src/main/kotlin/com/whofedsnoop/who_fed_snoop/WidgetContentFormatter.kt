@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
@@ -232,14 +231,7 @@ object WidgetContentFormatter {
         )
         views.setOnClickPendingIntent(R.id.widget_root, openPendingIntent)
 
-        val tapFeedIntent = Intent(
-            Intent.ACTION_VIEW,
-            Uri.parse("https://whofedsnoop.com/tap/$householdId"),
-            context,
-            MainActivity::class.java
-        ).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
+        val tapFeedIntent = buildWidgetFeedIntent(context, householdId)
         val tapFeedPendingIntent = PendingIntent.getActivity(
             context,
             1,
@@ -250,6 +242,13 @@ object WidgetContentFormatter {
 
         appWidgetManager.updateAppWidget(appWidgetId, views)
     }
+
+    internal fun buildWidgetFeedIntent(context: Context, householdId: String): Intent =
+        Intent(context, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_WIDGET_FEED
+            putExtra(MainActivity.EXTRA_WIDGET_HOUSEHOLD_ID, householdId)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
 
     private fun dpToPx(context: Context, dp: Int): Int =
         (dp * context.resources.displayMetrics.density).roundToInt()

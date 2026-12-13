@@ -345,3 +345,121 @@ test("6-window schedule updates, treat logging, and offline batching stay under 
   });
   await assertFails(dupBatch.commit());
 });
+
+test("nfcTags/{tagToken} enforces token format, private other-pack isolation, unclaimed claim flow, and immutable ownership", async () => {
+  const keniDb = testEnv.authenticatedContext(KENI_UID).firestore();
+  const ashleyDb = testEnv.authenticatedContext(ASHLEY_UID).firestore();
+  const strangerDb = testEnv.authenticatedContext(STRANGER_UID).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const nowTs = Timestamp.fromDate(new Date("2026-12-12T18:30:00Z"));
+
+  // List queries are strictly blocked to prevent tag enumeration.
+  await assertFails(getDocs(collection(keniDb, "nfcTags")));
+
+  // Unauthenticated callers and malformed short tokens (<8 chars) are denied.
+  await assertFails(getDoc(doc(anonDb, "nfcTags/SNOOPTAG01")));
+  await assertFails(getDoc(doc(keniDb, "nfcTags/SHORT1")));
+  await assertFails(
+    setDoc(doc(keniDb, "nfcTags/SHORT1"), {
+      householdId: HOUSEHOLD_ID,
+      claimedByUid: KENI_UID,
+      label: "Bad Token",
+      createdAt: nowTs,
+      claimedAt: nowTs,
+    })
+  );
+
+  // Reading a non-existent valid token is allowed so a member can inspect/claim blank tags.
+  await assertSucceeds(getDoc(doc(keniDb, "nfcTags/SNOOPTAG01")));
+
+  // Spoofed claimedByUid or outsider attempting to claim HOUSEHOLD_ID is denied.
+  await assertFails(
+    setDoc(doc(keniDb, "nfcTags/SNOOPTAG01"), {
+      householdId: HOUSEHOLD_ID,
+      claimedByUid: ASHLEY_UID,
+      label: "Spoof",
+      createdAt: nowTs,
+      claimedAt: nowTs,
+    })
+  );
+  await assertFails(
+    setDoc(doc(strangerDb, "nfcTags/SNOOPTAG01"), {
+      householdId: HOUSEHOLD_ID,
+      claimedByUid: STRANGER_UID,
+      label: "Rogue",
+      createdAt: nowTs,
+      claimedAt: nowTs,
+    })
+  );
+
+  // Household member Keni can register & claim a valid token for HOUSEHOLD_ID.
+  await assertSucceeds(
+    setDoc(doc(keniDb, "nfcTags/SNOOPTAG01"), {
+      householdId: HOUSEHOLD_ID,
+      claimedByUid: KENI_UID,
+      label: "Kibble Bin",
+      createdAt: nowTs,
+      claimedAt: nowTs,
+    })
+  );
+
+  // Partner Ashley can read and update label only; stranger cannot read/update/delete.
+  await assertSucceeds(getDoc(doc(ashleyDb, "nfcTags/SNOOPTAG01")));
+  await assertFails(getDoc(doc(strangerDb, "nfcTags/SNOOPTAG01")));
+  await assertSucceeds(
+    updateDoc(doc(ashleyDb, "nfcTags/SNOOPTAG01"), { label: "Pantry Bin" })
+  );
+  await assertSucceeds(
+    updateDoc(doc(ashleyDb, "nfcTags/SNOOPTAG01"), { label: null })
+  );
+
+  // Claimed ownership/timestamp fields remain immutable even for members.
+  await assertFails(
+    updateDoc(doc(ashleyDb, "nfcTags/SNOOPTAG01"), {
+      claimedByUid: ASHLEY_UID,
+    })
+  );
+  await assertFails(
+    updateDoc(doc(keniDb, "nfcTags/SNOOPTAG01"), {
+      householdId: "other_pack",
+    })
+  );
+  await assertFails(
+    updateDoc(doc(keniDb, "nfcTags/SNOOPTAG01"), {
+      createdAt: Timestamp.fromDate(new Date("2026-12-13T00:00:00Z")),
+    })
+  );
+
+  // Pre-minted unclaimed tag can be read by authenticated users and claimed once by a pack member.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "nfcTags/UNCLAIM001"), {
+      householdId: null,
+      claimedByUid: null,
+      label: null,
+      createdAt: nowTs,
+      claimedAt: null,
+    });
+  });
+
+  await assertSucceeds(getDoc(doc(keniDb, "nfcTags/UNCLAIM001")));
+  await assertFails(
+    updateDoc(doc(strangerDb, "nfcTags/UNCLAIM001"), {
+      householdId: HOUSEHOLD_ID,
+      claimedByUid: STRANGER_UID,
+      claimedAt: Timestamp.fromDate(new Date("2026-12-12T19:00:00Z")),
+    })
+  );
+  await assertSucceeds(
+    updateDoc(doc(keniDb, "nfcTags/UNCLAIM001"), {
+      householdId: HOUSEHOLD_ID,
+      claimedByUid: KENI_UID,
+      label: "Garage Bin",
+      claimedAt: Timestamp.fromDate(new Date("2026-12-12T19:05:00Z")),
+    })
+  );
+  await assertFails(getDoc(doc(strangerDb, "nfcTags/UNCLAIM001")));
+
+  // Household member can unlink/delete a claimed tag; non-member is denied.
+  await assertFails(deleteDoc(doc(strangerDb, "nfcTags/SNOOPTAG01")));
+  await assertSucceeds(deleteDoc(doc(keniDb, "nfcTags/SNOOPTAG01")));
+});

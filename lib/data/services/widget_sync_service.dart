@@ -105,18 +105,19 @@ class WidgetSyncService {
     return null;
   }
 
-  /// Registers a listener for deep-link / NFC / Widget button taps delivered
-  /// while the Android activity is running (`onNewIntent`) and returns any
-  /// initial launch deep link.
-  Future<Uri?> initDeepLinkBridge({
+  /// Registers listeners for deep-link / NFC (`onDeepLink`) and explicit Home Screen
+  /// Widget feed (`onWidgetFeed`) intents delivered while Android runs (`onNewIntent`),
+  /// returning any initial launch deep link and widget household ID.
+  Future<({Uri? initialUri, String? initialWidgetFeedHouseholdId})> initDeepLinkBridge({
     required FutureOr<void> Function(Uri uri) onDeepLinkReceived,
+    FutureOr<void> Function(String householdId)? onWidgetFeedRequested,
   }) async {
     if (kIsWeb) {
-      return extractWebInitialUri(Uri.base);
+      return (initialUri: extractWebInitialUri(Uri.base), initialWidgetFeedHouseholdId: null);
     }
 
     if (defaultTargetPlatform != TargetPlatform.android) {
-      return null;
+      return (initialUri: null, initialWidgetFeedHouseholdId: null);
     }
 
     try {
@@ -130,18 +131,32 @@ class WidgetSyncService {
               await onDeepLinkReceived(resolved);
             }
           }
+        } else if (call.method == 'onWidgetFeed') {
+          final householdId = (call.arguments as String?)?.trim();
+          if (householdId != null && householdId.isNotEmpty && onWidgetFeedRequested != null) {
+            await onWidgetFeedRequested(householdId);
+          }
         }
       });
+
+      final rawInitialWidget = await _platformChannel.invokeMethod<String>(
+        'getInitialWidgetFeedHouseholdId',
+      );
+      final initialWidgetId = (rawInitialWidget != null && rawInitialWidget.trim().isNotEmpty)
+          ? rawInitialWidget.trim()
+          : null;
 
       final rawInitial = await _platformChannel.invokeMethod<String>(
         'getInitialDeepLink',
       );
+      Uri? initialUri;
       if (rawInitial != null && rawInitial.isNotEmpty) {
         final parsed = Uri.tryParse(rawInitial);
         if (parsed != null) {
-          return extractWebInitialUri(parsed) ?? parsed;
+          initialUri = extractWebInitialUri(parsed) ?? parsed;
         }
       }
+      return (initialUri: initialUri, initialWidgetFeedHouseholdId: initialWidgetId);
     } on MissingPluginException {
       // Safe no-op during widget tests
     } on PlatformException {
@@ -149,7 +164,7 @@ class WidgetSyncService {
     } on FlutterError {
       // Safe no-op in pure Dart unit tests without ServicesBinding initialized
     }
-    return null;
+    return (initialUri: null, initialWidgetFeedHouseholdId: null);
   }
 
   Future<HomeWidgetSnapshot> syncHouseholdState({

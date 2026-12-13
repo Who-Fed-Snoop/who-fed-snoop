@@ -6,8 +6,10 @@ import '../../domain/models/active_meal_window.dart';
 import '../../domain/models/feeding_event.dart';
 import '../../domain/models/household.dart';
 import '../../domain/models/meal_schedule.dart';
+import '../../domain/models/nfc_tag.dart';
 import '../../domain/models/treat_event.dart';
 import 'firestore_household_mapper.dart';
+import 'firestore_nfc_tag_helper.dart';
 import 'firestore_offline_feeding_helper.dart';
 import 'household_repository.dart';
 import 'household_state_policy.dart';
@@ -24,6 +26,7 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
 
   final FirebaseFirestore _firestore;
   final Map<String, Household> _cachedHouseholds = <String, Household>{};
+  late final FirestoreNfcTagHelper _nfcTagHelper = FirestoreNfcTagHelper(_firestore);
 
   CollectionReference<Map<String, Object?>> get _householdsRef =>
       _firestore.collection('households');
@@ -563,4 +566,32 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
   }) async {
     await _householdsRef.doc(householdId).collection('devices').doc(installationId).delete();
   }
+
+  @override
+  Future<NfcTagLookupResult> lookupNfcTag({
+    required String tagToken,
+    required String requestingUid,
+  }) =>
+      _nfcTagHelper.lookup(tagToken: tagToken);
+
+  @override
+  Future<NfcTag> claimNfcTag({
+    required String tagToken,
+    required String householdId,
+    required String claimedByUid,
+    String? label,
+  }) =>
+      _nfcTagHelper.claim(
+        tagToken: tagToken,
+        householdId: householdId,
+        claimedByUid: claimedByUid,
+        label: label,
+      );
+
+  @override
+  Future<void> unlinkNfcTag({
+    required String tagToken,
+    required String requestingUid,
+  }) =>
+      _nfcTagHelper.unlink(tagToken: tagToken);
 }

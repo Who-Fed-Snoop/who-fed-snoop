@@ -139,12 +139,11 @@ class ScheduleAndTreatGoalCard extends StatelessWidget {
   }
 }
 
-/// Section rendering the Partner Invite, NFC Food-Bin Sticker, and Dog Sitter Smart Links.
+/// Section rendering the Partner Invite and Dog Sitter Smart Links.
 class PackHqSmartLinksSection extends StatelessWidget {
   const PackHqSmartLinksSection({
     super.key,
     required this.joinUri,
-    required this.nfcTapUri,
     required this.sitterUri,
     this.copiedBannerMessage,
     required this.onCopyLink,
@@ -153,7 +152,6 @@ class PackHqSmartLinksSection extends StatelessWidget {
   static const Key copiedBannerKey = ValueKey<String>('smart_link_copied_banner');
 
   final Uri joinUri;
-  final Uri nfcTapUri;
   final Uri sitterUri;
   final String? copiedBannerMessage;
   final void Function(String label, Uri uri) onCopyLink;
@@ -237,16 +235,6 @@ class PackHqSmartLinksSection extends StatelessWidget {
           title: 'Partner Invite Link',
           subtitle: joinUri.toString(),
           onTap: () => onCopyLink('Partner Invite Link', joinUri),
-        ),
-        const SizedBox(height: 10),
-        SmartPassCard(
-          icon: Icons.nfc,
-          badgeLabel: 'KIBBLE BIN',
-          badgeColor: palette.fedSurface,
-          accentColor: palette.fedPrimary,
-          title: 'NFC Food-Bin Sticker URL',
-          subtitle: nfcTapUri.toString(),
-          onTap: () => onCopyLink('NFC Tag URL', nfcTapUri),
         ),
         const SizedBox(height: 10),
         SmartPassCard(

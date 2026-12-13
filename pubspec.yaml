@@ -13,6 +13,8 @@ dependencies:
   firebase_auth: ^5.5.1
   cloud_firestore: ^5.6.5
   firebase_messaging: ^15.2.4
+  nfc_manager: ^4.4.0
+  nfc_manager_ndef: ^1.1.0
   shared_preferences: ^2.5.6
 
 dev_dependencies:

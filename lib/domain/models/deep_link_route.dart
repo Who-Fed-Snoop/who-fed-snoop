@@ -10,9 +10,9 @@ enum DeepLinkKind {
   /// (used by FCM push notifications so tapping never logs a meal accidentally).
   openHousehold,
 
-  /// `https://whofedsnoop.com/tap/{householdId}` — Encoded on the physical NFC
-  /// food-bin sticker (or Android Home Screen Widget button) so tapping logs the meal automatically.
-  nfcTapToFeed,
+  /// `https://whofedsnoop.com/t/{tagToken}` — Unified Snoop Tap Tag NFC sticker route
+  /// backed by the `/nfcTags/{tagToken}` Firestore registry.
+  nfcTag,
 
   /// `https://whofedsnoop.com/s/{sitterToken}` — Temporary web pass for a dog sitter.
   sitterGuestPass,
@@ -31,9 +31,11 @@ class WhofedsnoopDeepLink {
     'localhost',
   };
 
+  static final RegExp _nfcTagTokenPattern = RegExp(r'^[A-Za-z0-9_-]{8,32}$');
+
   final DeepLinkKind kind;
 
-  /// Either the 6-char `joinCode`, `householdId`, or `sitterToken`.
+  /// Either the 6-char `joinCode`, `householdId`, `tagToken`, or `sitterToken`.
   final String targetId;
 
   /// Generates a shareable invite URL on `whofedsnoop.com`.
@@ -44,9 +46,9 @@ class WhofedsnoopDeepLink {
   static Uri buildHouseholdUri(String householdId) =>
       Uri.https(canonicalHost, '/h/${householdId.trim()}');
 
-  /// Generates the NFC tag payload URL to write onto an NTAG213 food-bin sticker.
-  static Uri buildNfcTapUri(String householdId) =>
-      Uri.https(canonicalHost, '/tap/${householdId.trim()}');
+  /// Generates the unified NFC tag payload URL written onto an NTAG213 sticker.
+  static Uri buildNfcTagUri(String tagToken) =>
+      Uri.https(canonicalHost, '/t/${tagToken.trim().toUpperCase()}');
 
   /// Generates a temporary web URL for a dog sitter.
   static Uri buildSitterPassUri(String sitterToken) =>
@@ -81,10 +83,13 @@ class WhofedsnoopDeepLink {
           kind: DeepLinkKind.openHousehold,
           targetId: value,
         );
-      case 'tap':
+      case 't':
+        if (!_nfcTagTokenPattern.hasMatch(value)) {
+          return null;
+        }
         return WhofedsnoopDeepLink(
-          kind: DeepLinkKind.nfcTapToFeed,
-          targetId: value,
+          kind: DeepLinkKind.nfcTag,
+          targetId: value.toUpperCase(),
         );
       case 's':
         return WhofedsnoopDeepLink(

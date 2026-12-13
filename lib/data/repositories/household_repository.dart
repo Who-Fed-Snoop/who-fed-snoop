@@ -1,6 +1,7 @@
 import '../../domain/models/feeding_event.dart';
 import '../../domain/models/household.dart';
 import '../../domain/models/meal_schedule.dart';
+import '../../domain/models/nfc_tag.dart';
 import '../../domain/models/treat_event.dart';
 
 export 'in_memory_household_repository.dart';
@@ -104,5 +105,25 @@ abstract class HouseholdRepository {
   Future<void> removeDeviceRegistration({
     required String householdId,
     required String installationId,
+  });
+
+  /// Resolves a scanned `/t/{tagToken}` against the `/nfcTags/{tagToken}` registry.
+  Future<NfcTagLookupResult> lookupNfcTag({
+    required String tagToken,
+    required String requestingUid,
+  });
+
+  /// Reserves/claims [tagToken] for [householdId] in `/nfcTags/{tagToken}`.
+  Future<NfcTag> claimNfcTag({
+    required String tagToken,
+    required String householdId,
+    required String claimedByUid,
+    String? label,
+  });
+
+  /// Removes a household's claim on [tagToken] (used when rolling back a failed blank tag write).
+  Future<void> unlinkNfcTag({
+    required String tagToken,
+    required String requestingUid,
   });
 }
