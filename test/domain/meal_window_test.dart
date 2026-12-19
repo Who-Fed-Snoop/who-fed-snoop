@@ -338,13 +338,23 @@ void main() {
       );
     });
 
-    test('parses dog sitter web pass /s/sitter_xyz', () {
+    test('parses dog sitter web pass /s/sitter_xyz and rejects malformed tokens', () {
       final uri = Uri.parse('https://whofedsnoop.com/s/sitter_xyz');
       final parsed = WhofedsnoopDeepLink.tryParse(uri);
 
       expect(parsed, isNotNull);
       expect(parsed!.kind, equals(DeepLinkKind.sitterGuestPass));
       expect(parsed.targetId, equals('sitter_xyz'));
+
+      expect(WhofedsnoopDeepLink.tryParse(Uri.parse('https://whofedsnoop.com/s/abc')), isNull);
+      expect(
+        WhofedsnoopDeepLink.tryParse(Uri.parse('https://whofedsnoop.com/s/bad!token')),
+        isNull,
+      );
+      expect(
+        WhofedsnoopDeepLink.tryParse(Uri.parse('https://whofedsnoop.com/s/${'a' * 33}')),
+        isNull,
+      );
     });
   });
 }

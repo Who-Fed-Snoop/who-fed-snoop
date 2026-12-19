@@ -3,17 +3,38 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../domain/models/feeding_event.dart';
 import '../../domain/models/household.dart';
 import '../../domain/models/meal_schedule.dart';
+import '../../domain/models/pet_avatar.dart';
+import '../../domain/models/sitter_pass.dart';
 import '../../domain/models/treat_event.dart';
 import 'household_state_policy.dart';
 
 /// Pure Cloud Firestore document/map serialization helpers for [Household],
-/// [HouseholdMember], [FeedingEvent], and [TreatEvent].
+/// [HouseholdMember], [SitterPass], [SitterMember], [FeedingEvent], and [TreatEvent].
 abstract final class FirestoreHouseholdMapper {
   static Map<String, Object?> memberToFirestoreMap(HouseholdMember member) {
+    final code = member.joinedWithCode?.trim();
     return <String, Object?>{
       'name': member.name,
       'fcmToken': member.fcmToken,
       'joinedAt': Timestamp.fromDate(member.joinedAt),
+      if (code != null && code.isNotEmpty) 'joinedWithCode': code,
+    };
+  }
+
+  static Map<String, Object?> sitterPassToFirestoreMap(SitterPass pass) {
+    return <String, Object?>{
+      'token': pass.token,
+      'createdAt': Timestamp.fromDate(pass.createdAt),
+      'createdByUid': pass.createdByUid,
+      if (pass.expiresAt != null) 'expiresAt': Timestamp.fromDate(pass.expiresAt!),
+    };
+  }
+
+  static Map<String, Object?> sitterMemberToFirestoreMap(SitterMember sitter) {
+    return <String, Object?>{
+      'name': sitter.name,
+      'token': sitter.token,
+      'joinedAt': Timestamp.fromDate(sitter.joinedAt),
     };
   }
 
@@ -23,12 +44,24 @@ abstract final class FirestoreHouseholdMapper {
     required DateTime createdAt,
     required MealSchedule schedule,
     required HouseholdMember creator,
+    PetAvatar petAvatar = PetAvatar.doodle,
+    String? petSubtitle,
+    int? weightLbs,
+    String? careNotes,
     bool isPro = false,
     int dailyTreatLimit = HouseholdStatePolicy.defaultDailyTreatLimit,
   }) {
+    final trimmedSubtitle = petSubtitle?.trim();
+    final trimmedNotes = careNotes?.trim();
     return <String, Object?>{
       'joinCode': joinCode,
       'petName': petName,
+      'petAvatar': petAvatar.id,
+      if (trimmedSubtitle != null && trimmedSubtitle.isNotEmpty) 'petSubtitle': trimmedSubtitle,
+      if (weightLbs != null) 'weightLbs': weightLbs,
+      if (trimmedNotes != null && trimmedNotes.isNotEmpty) 'careNotes': trimmedNotes,
+      'sitterPass': null,
+      'sitters': <String, Object?>{},
       'isPro': isPro, // Required by firestore.rules on client creation
       'createdAt': Timestamp.fromDate(createdAt),
       'schedule': schedule.toJson(),
@@ -159,10 +192,43 @@ abstract final class FirestoreHouseholdMapper {
         ((data['dailyTreatLimit'] as num?)?.toInt() ?? HouseholdStatePolicy.defaultDailyTreatLimit)
             .clamp(1, 50);
 
+    final rawWeight = data['weightLbs'];
+    final weightLbs = rawWeight is num ? rawWeight.toInt().clamp(1, 250) : null;
+
+    SitterPass? sitterPass;
+    final rawSitterPass = data['sitterPass'];
+    if (rawSitterPass is Map) {
+      final parsed = SitterPass.fromJson(Map<String, Object?>.from(rawSitterPass));
+      if (parsed.token.isNotEmpty) {
+        sitterPass = parsed;
+      }
+    }
+
+    final sittersMap = <String, SitterMember>{};
+    final rawSitters = data['sitters'];
+    if (rawSitters is Map) {
+      for (final entry in rawSitters.entries) {
+        final key = entry.key;
+        final val = entry.value;
+        if (key is String && val is Map) {
+          sittersMap[key] = SitterMember.fromJson(key, Map<String, Object?>.from(val));
+        }
+      }
+    }
+
+    final rawSubtitle = (data['petSubtitle'] as String?)?.trim();
+    final rawCareNotes = (data['careNotes'] as String?)?.trim();
+
     return Household(
       id: id,
       joinCode: (data['joinCode'] as String?) ?? HouseholdStatePolicy.defaultJoinCode,
       petName: (data['petName'] as String?) ?? HouseholdStatePolicy.defaultPetName,
+      petAvatar: PetAvatar.fromId(data['petAvatar'] as String?),
+      petSubtitle: (rawSubtitle != null && rawSubtitle.isNotEmpty) ? rawSubtitle : null,
+      weightLbs: weightLbs,
+      careNotes: (rawCareNotes != null && rawCareNotes.isNotEmpty) ? rawCareNotes : null,
+      sitterPass: sitterPass,
+      sitters: Map<String, SitterMember>.unmodifiable(sittersMap),
       isPro: (data['isPro'] as bool?) ?? false,
       createdAt: parseTimestamp(data['createdAt']),
       schedule: schedule,

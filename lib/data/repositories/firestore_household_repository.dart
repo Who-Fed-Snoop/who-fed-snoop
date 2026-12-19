@@ -7,25 +7,29 @@ import '../../domain/models/feeding_event.dart';
 import '../../domain/models/household.dart';
 import '../../domain/models/meal_schedule.dart';
 import '../../domain/models/nfc_tag.dart';
+import '../../domain/models/pet_avatar.dart';
+import '../../domain/models/sitter_pass.dart';
 import '../../domain/models/treat_event.dart';
 import 'firestore_household_mapper.dart';
+import 'firestore_join_code_helper.dart';
 import 'firestore_nfc_tag_helper.dart';
 import 'firestore_offline_feeding_helper.dart';
+import 'firestore_sitter_pass_helper.dart';
+import 'firestore_user_profile_helper.dart';
 import 'household_repository.dart';
 import 'household_state_policy.dart';
 
-/// Production Cloud Firestore implementation of [HouseholdRepository] designed
-/// around strict cost guardrails and the deployed `firestore.rules` schema:
-/// - Streams only the single `households/{id}` document by default (1 read per change).
-/// - Uses Firestore transactions and atomic batches so `feedings/{deterministicId}`,
-///   `treats/{treatId}`, `todayMeals`, `todayTreats`, and `lastFeeding` stay in sync
-///   without race-condition `PERMISSION_DENIED` errors.
+/// Production Cloud Firestore [HouseholdRepository] aligned with `firestore.rules`.
 class FirestoreHouseholdRepository implements HouseholdRepository {
   FirestoreHouseholdRepository({FirebaseFirestore? firestore})
       : _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _firestore;
   final Map<String, Household> _cachedHouseholds = <String, Household>{};
+  late final FirestoreUserProfileHelper _userProfileHelper = FirestoreUserProfileHelper(_firestore);
+  late final FirestoreJoinCodeHelper _joinCodeHelper =
+      FirestoreJoinCodeHelper(_firestore, _userProfileHelper);
+  late final FirestoreSitterPassHelper _sitterPassHelper = FirestoreSitterPassHelper(_firestore);
   late final FirestoreNfcTagHelper _nfcTagHelper = FirestoreNfcTagHelper(_firestore);
 
   CollectionReference<Map<String, Object?>> get _householdsRef =>
@@ -96,13 +100,12 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
         .orderBy('fedAt', descending: true)
         .limit(limit)
         .snapshots()
-        .map((query) {
-      final events = query.docs
-          .map((doc) => FirestoreHouseholdMapper.feedingFromFirestore(doc.id, doc.data()))
-          .toList()
-        ..sort((a, b) => b.fedAt.compareTo(a.fedAt));
-      return events;
-    });
+        .map(
+          (query) => query.docs
+              .map((doc) => FirestoreHouseholdMapper.feedingFromFirestore(doc.id, doc.data()))
+              .toList()
+            ..sort((a, b) => b.fedAt.compareTo(a.fedAt)),
+        );
   }
 
   @override
@@ -113,13 +116,11 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
         .orderBy('givenAt', descending: true)
         .limit(limit)
         .snapshots()
-        .map((query) {
-      final treats = query.docs
-          .map((doc) => TreatEvent.fromJson(doc.data(), fallbackId: doc.id))
-          .toList()
-        ..sort((a, b) => b.givenAt.compareTo(a.givenAt));
-      return treats;
-    });
+        .map(
+          (query) =>
+              query.docs.map((doc) => TreatEvent.fromJson(doc.data(), fallbackId: doc.id)).toList()
+                ..sort((a, b) => b.givenAt.compareTo(a.givenAt)),
+        );
   }
 
   @override
@@ -127,38 +128,19 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
     required String memberUid,
     required String memberName,
     required String petName,
+    PetAvatar petAvatar = PetAvatar.doodle,
+    String? petSubtitle,
+    int? weightLbs,
+    String? careNotes,
   }) async {
-    final now = DateTime.now();
-    final cleanPet = HouseholdStatePolicy.sanitizeName(
-      petName,
-      fallback: HouseholdStatePolicy.defaultPetName,
-      maxLength: 40,
-    );
-    final cleanMember =
-        HouseholdStatePolicy.sanitizeName(memberName, fallback: 'Keni', maxLength: 50);
-    final joinCode = HouseholdStatePolicy.generateJoinCode(cleanPet);
-
-    final docRef = _householdsRef.doc();
-    const schedule = MealSchedule();
-    final member = HouseholdMember(uid: memberUid, name: cleanMember, joinedAt: now);
-
-    await docRef.set(
-      FirestoreHouseholdMapper.newHouseholdPayload(
-        joinCode: joinCode,
-        petName: cleanPet,
-        createdAt: now,
-        schedule: schedule,
-        creator: member,
-      ),
-    );
-
-    final created = Household(
-      id: docRef.id,
-      joinCode: joinCode,
-      petName: cleanPet,
-      createdAt: now,
-      schedule: schedule,
-      members: <String, HouseholdMember>{memberUid: member},
+    final created = await _joinCodeHelper.createHouseholdWithUniqueJoinCode(
+      memberUid: memberUid,
+      memberName: memberName,
+      petName: petName,
+      petAvatar: petAvatar,
+      petSubtitle: petSubtitle,
+      weightLbs: weightLbs,
+      careNotes: careNotes,
     );
     _cachedHouseholds[created.id] = created;
     return created;
@@ -171,30 +153,33 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
     required String memberName,
   }) async {
     final normalizedCode = joinCode.trim().toUpperCase();
-    final query = await _householdsRef.where('joinCode', isEqualTo: normalizedCode).limit(1).get();
-    if (query.docs.isEmpty) {
-      throw StateError('No household found with code "$normalizedCode".');
-    }
-
-    final doc = query.docs.first;
-    final existing = FirestoreHouseholdMapper.householdFromFirestore(doc.id, doc.data());
+    final householdId = await _joinCodeHelper.lookupHouseholdIdByJoinCode(normalizedCode);
+    await _userProfileHelper.assertCanAddHousehold(memberUid, householdId: householdId);
     final cleanName =
         HouseholdStatePolicy.sanitizeName(memberName, fallback: 'Ashley', maxLength: 50);
     final newMember = HouseholdMember(
       uid: memberUid,
       name: cleanName,
-      fcmToken: existing.members[memberUid]?.fcmToken,
       joinedAt: DateTime.now(),
+      joinedWithCode: normalizedCode,
     );
 
-    // Update only `members.<uid>` to satisfy `isValidMemberJoinUpdate` in firestore.rules.
-    await doc.reference.update(<String, Object?>{
+    final docRef = _householdsRef.doc(householdId);
+    // Write `members.<uid>` first: non-members cannot read `households/{id}` before joining.
+    await docRef.update(<String, Object?>{
       'members.$memberUid': FirestoreHouseholdMapper.memberToFirestoreMap(newMember),
     });
 
-    final updatedMembers = Map<String, HouseholdMember>.of(existing.members)
-      ..[memberUid] = newMember;
-    final updated = existing.copyWith(members: updatedMembers);
+    final snap = await docRef.get();
+    if (!snap.exists || snap.data() == null) {
+      throw StateError('Household $householdId not found.');
+    }
+    final updated = FirestoreHouseholdMapper.householdFromFirestore(snap.id, snap.data()!);
+    await _userProfileHelper.recordHouseholdMembership(
+      uid: memberUid,
+      householdId: householdId,
+      displayName: cleanName,
+    );
     _cachedHouseholds[updated.id] = updated;
     return updated;
   }
@@ -241,11 +226,27 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
     MealSchedule? schedule,
     int? dailyTreatLimit,
     String? petName,
+    PetAvatar? petAvatar,
+    String? petSubtitle,
+    bool clearPetSubtitle = false,
+    int? weightLbs,
+    bool clearWeightLbs = false,
+    String? careNotes,
+    bool clearCareNotes = false,
   }) async {
     final cleanPetName = HouseholdStatePolicy.validateSettingsInputs(
       schedule: schedule,
       dailyTreatLimit: dailyTreatLimit,
       petName: petName,
+      petAvatar: petAvatar,
+      petSubtitle: petSubtitle,
+      weightLbs: weightLbs,
+      careNotes: careNotes,
+    );
+    final profile = HouseholdStatePolicy.validatePetProfileInputs(
+      petSubtitle: petSubtitle,
+      weightLbs: weightLbs,
+      careNotes: careNotes,
     );
 
     final householdDocRef = _householdsRef.doc(householdId);
@@ -256,7 +257,7 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
       }
 
       final existing = FirestoreHouseholdMapper.householdFromFirestore(snap.id, snap.data()!);
-      if (!existing.members.containsKey(requestingUid)) {
+      if (!existing.isMember(requestingUid)) {
         throw StateError('Only household members can update settings.');
       }
 
@@ -264,6 +265,19 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
         if (schedule != null) 'schedule': schedule.toJson(),
         if (dailyTreatLimit != null) 'dailyTreatLimit': dailyTreatLimit,
         if (cleanPetName != null) 'petName': cleanPetName,
+        if (petAvatar != null) 'petAvatar': petAvatar.id,
+        if (clearPetSubtitle)
+          'petSubtitle': null
+        else if (petSubtitle != null)
+          'petSubtitle': profile.petSubtitle,
+        if (clearWeightLbs)
+          'weightLbs': null
+        else if (weightLbs != null)
+          'weightLbs': profile.weightLbs,
+        if (clearCareNotes)
+          'careNotes': null
+        else if (careNotes != null)
+          'careNotes': profile.careNotes,
       };
       if (updates.isNotEmpty) transaction.update(householdDocRef, updates);
 
@@ -271,11 +285,100 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
         schedule: schedule,
         dailyTreatLimit: dailyTreatLimit,
         petName: cleanPetName,
+        petAvatar: petAvatar,
+        petSubtitle: profile.petSubtitle,
+        clearPetSubtitle: clearPetSubtitle || (petSubtitle != null && profile.petSubtitle == null),
+        weightLbs: profile.weightLbs,
+        clearWeightLbs: clearWeightLbs,
+        careNotes: profile.careNotes,
+        clearCareNotes: clearCareNotes || (careNotes != null && profile.careNotes == null),
       );
       _cachedHouseholds[updated.id] = updated;
       return updated;
     });
   }
+
+  @override
+  Future<SitterPass> createOrRotateSitterPass({
+    required String householdId,
+    required String requestingUid,
+    Duration? expiresIn,
+  }) async {
+    final pass = await _sitterPassHelper.createOrRotateSitterPass(
+      householdId: householdId,
+      requestingUid: requestingUid,
+      expiresIn: expiresIn,
+    );
+    final cached = _cachedHouseholds[householdId];
+    if (cached != null) {
+      _cachedHouseholds[householdId] =
+          cached.copyWith(sitterPass: pass, sitters: const <String, SitterMember>{});
+    }
+    return pass;
+  }
+
+  @override
+  Future<void> revokeSitterPass({
+    required String householdId,
+    required String requestingUid,
+  }) async {
+    await _sitterPassHelper.revokeSitterPass(
+      householdId: householdId,
+      requestingUid: requestingUid,
+    );
+    final cached = _cachedHouseholds[householdId];
+    if (cached != null) {
+      _cachedHouseholds[householdId] =
+          cached.copyWith(clearSitterPass: true, sitters: const <String, SitterMember>{});
+    }
+  }
+
+  @override
+  Future<Household> joinAsSitterByToken({
+    required String sitterToken,
+    required String sitterUid,
+    required String sitterName,
+  }) async {
+    final household = await _sitterPassHelper.joinAsSitterByToken(
+      sitterToken: sitterToken,
+      sitterUid: sitterUid,
+      sitterName: sitterName,
+    );
+    _cachedHouseholds[household.id] = household;
+    return household;
+  }
+
+  @override
+  Future<void> leaveHousehold({required String householdId, required String memberUid}) async {
+    final householdDocRef = _householdsRef.doc(householdId);
+    final snap = await householdDocRef.get();
+    if (snap.exists && snap.data() != null) {
+      final existing = FirestoreHouseholdMapper.householdFromFirestore(snap.id, snap.data()!);
+      if (!existing.isMember(memberUid)) {
+        throw StateError('Only household members can leave or delete a household.');
+      }
+      if (existing.members.length == 1) {
+        // Delete lookup docs before the household so `isHouseholdMember` rules still pass.
+        await _joinCodeHelper.deleteJoinCodeIfPresent(existing.joinCode);
+        final activePass = existing.sitterPass;
+        if (activePass != null) {
+          await _sitterPassHelper.deleteSitterPassIfPresent(activePass.token);
+        }
+        await householdDocRef.delete();
+      } else {
+        await householdDocRef.update(<String, Object?>{'members.$memberUid': FieldValue.delete()});
+      }
+    }
+    await _userProfileHelper.removeHouseholdMembership(uid: memberUid, householdId: householdId);
+    _cachedHouseholds.remove(householdId);
+  }
+
+  @override
+  Future<List<String>> loadUserHouseholdIds(String uid) =>
+      _userProfileHelper.loadUserHouseholdIds(uid);
+
+  @override
+  Future<void> deleteUserProfile(String uid) => _userProfileHelper.deleteUserProfile(uid);
 
   @override
   Future<FeedingEvent> logFeeding({
@@ -286,82 +389,63 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
     bool isExtraMeal = false,
   }) async {
     final householdDocRef = _householdsRef.doc(householdId);
-    Future<FeedingEvent> runMealTransaction() => _firestore.runTransaction<FeedingEvent>(
-          (transaction) async {
-            final householdSnap = await transaction.get(householdDocRef);
-            if (!householdSnap.exists || householdSnap.data() == null) {
-              throw StateError('Household $householdId not found.');
+    Future<FeedingEvent> runMealTransaction() =>
+        _firestore.runTransaction<FeedingEvent>((transaction) async {
+          final householdSnap = await transaction.get(householdDocRef);
+          if (!householdSnap.exists || householdSnap.data() == null) {
+            throw StateError('Household $householdId not found.');
+          }
+
+          final household = FirestoreHouseholdMapper.householdFromFirestore(
+            householdSnap.id,
+            householdSnap.data()!,
+          );
+          if (!household.canAccess(fedByUid, now)) {
+            throw StateError('Only household members or active sitters can log meals.');
+          }
+          _cachedHouseholds[householdId] = household;
+          final window = ActiveMealWindow.forTime(now, schedule: household.schedule);
+
+          if (!isExtraMeal) {
+            final deterministicDocRef =
+                householdDocRef.collection('feedings').doc(window.deterministicId);
+            final existingFeedingSnap = await transaction.get(deterministicDocRef);
+            if (existingFeedingSnap.exists && existingFeedingSnap.data() != null) {
+              return FirestoreHouseholdMapper.feedingFromFirestore(
+                existingFeedingSnap.id,
+                existingFeedingSnap.data()!,
+              );
             }
+            final cached = household.feedingForWindow(window);
+            if (cached != null) return cached;
+          }
 
-            final household = FirestoreHouseholdMapper.householdFromFirestore(
-              householdSnap.id,
-              householdSnap.data()!,
-            );
-            _cachedHouseholds[householdId] = household;
-            final window = ActiveMealWindow.forTime(now, schedule: household.schedule);
+          final newEvent = HouseholdStatePolicy.buildFeedingEvent(
+            window: window,
+            fedByUid: fedByUid,
+            fedByName: fedByName,
+            now: now,
+            isExtraMeal: isExtraMeal,
+          );
+          final updatedTodayMeals = Map<String, FeedingEvent>.of(household.todayMeals);
+          if (!isExtraMeal) updatedTodayMeals[newEvent.id] = newEvent;
+          final prunedTodayMeals = HouseholdStatePolicy.pruneTodayMeals(updatedTodayMeals, now);
+          final eventPayload = FirestoreHouseholdMapper.feedingToFirestoreMap(newEvent);
+          transaction.set(householdDocRef.collection('feedings').doc(newEvent.id), eventPayload);
+          transaction.update(householdDocRef, <String, Object?>{
+            'lastFeeding': eventPayload,
+            'todayMeals': FirestoreHouseholdMapper.todayMealsToFirestoreMap(prunedTodayMeals),
+          });
+          return newEvent;
+        });
 
-            if (!isExtraMeal) {
-              final deterministicDocRef =
-                  householdDocRef.collection('feedings').doc(window.deterministicId);
-              final existingFeedingSnap = await transaction.get(deterministicDocRef);
-              if (existingFeedingSnap.exists && existingFeedingSnap.data() != null) {
-                return FirestoreHouseholdMapper.feedingFromFirestore(
-                  existingFeedingSnap.id,
-                  existingFeedingSnap.data()!,
-                );
-              }
-              final cached = household.feedingForWindow(window);
-              if (cached != null) return cached;
-            }
-
-            final newEvent = HouseholdStatePolicy.buildFeedingEvent(
-              window: window,
-              fedByUid: fedByUid,
-              fedByName: fedByName,
-              now: now,
-              isExtraMeal: isExtraMeal,
-            );
-
-            final updatedTodayMeals = Map<String, FeedingEvent>.of(household.todayMeals);
-            if (!isExtraMeal) updatedTodayMeals[newEvent.id] = newEvent;
-            final prunedTodayMeals = HouseholdStatePolicy.pruneTodayMeals(updatedTodayMeals, now);
-
-            final eventPayload = FirestoreHouseholdMapper.feedingToFirestoreMap(newEvent);
-            transaction.set(householdDocRef.collection('feedings').doc(newEvent.id), eventPayload);
-            transaction.update(householdDocRef, <String, Object?>{
-              'lastFeeding': eventPayload,
-              'todayMeals': FirestoreHouseholdMapper.todayMealsToFirestoreMap(prunedTodayMeals),
-            });
-            return newEvent;
-          },
-        );
-
-    if (isExtraMeal) {
-      return runMealTransaction();
-    }
-
+    if (isExtraMeal) return runMealTransaction();
     try {
       return await runMealTransaction().timeout(const Duration(seconds: 4));
     } on Object catch (e) {
-      if (!FirestoreOfflineFeedingHelper.isOfflineTransactionError(e)) {
-        rethrow;
-      }
-      var cached = _cachedHouseholds[householdId];
-      if (cached == null) {
-        try {
-          final cacheSnap = await householdDocRef.get(const GetOptions(source: Source.cache));
-          if (cacheSnap.exists && cacheSnap.data() != null) {
-            cached = FirestoreHouseholdMapper.householdFromFirestore(
-              cacheSnap.id,
-              cacheSnap.data()!,
-            );
-          }
-        } on Object {
-          // Cache miss: rethrow the original offline error below.
-        }
-      }
-      if (cached == null) rethrow;
-
+      if (!FirestoreOfflineFeedingHelper.isOfflineTransactionError(e)) rethrow;
+      final cached = await _loadCachedHousehold(householdDocRef, householdId);
+      if (cached == null || !cached.canAccess(fedByUid, now)) rethrow;
       final offlineEvent = await FirestoreOfflineFeedingHelper.logRegularMealOfflineBatch(
         firestore: _firestore,
         householdId: householdId,
@@ -380,6 +464,23 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
     }
   }
 
+  Future<Household?> _loadCachedHousehold(
+    DocumentReference<Map<String, Object?>> ref,
+    String householdId,
+  ) async {
+    final inMemory = _cachedHouseholds[householdId];
+    if (inMemory != null) return inMemory;
+    try {
+      final cacheSnap = await ref.get(const GetOptions(source: Source.cache));
+      if (cacheSnap.exists && cacheSnap.data() != null) {
+        return FirestoreHouseholdMapper.householdFromFirestore(cacheSnap.id, cacheSnap.data()!);
+      }
+    } on Object {
+      // Cache miss falls back to rethrowing the original offline error.
+    }
+    return null;
+  }
+
   @override
   Future<void> undoFeeding({
     required String householdId,
@@ -388,16 +489,26 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
   }) async {
     final householdDocRef = _householdsRef.doc(householdId);
     final feedingDocRef = householdDocRef.collection('feedings').doc(feedingId);
-
     final householdSnap = await householdDocRef.get();
     if (!householdSnap.exists || householdSnap.data() == null) return;
 
+    final now = DateTime.now();
     final household = FirestoreHouseholdMapper.householdFromFirestore(
       householdSnap.id,
       householdSnap.data()!,
     );
-    if (!household.members.containsKey(requestingUid)) {
-      throw StateError('Only household members can undo a meal log.');
+    if (!household.canAccess(requestingUid, now)) {
+      throw StateError('Only household members or active sitters can undo a meal log.');
+    }
+    if (!household.isMember(requestingUid)) {
+      final targetSnap = await feedingDocRef.get();
+      if (!targetSnap.exists || targetSnap.data() == null) return;
+      final target =
+          FirestoreHouseholdMapper.feedingFromFirestore(targetSnap.id, targetSnap.data()!);
+      if (target.fedByUid != requestingUid ||
+          !HouseholdStatePolicy.canSitterUndo(eventTime: target.fedAt, now: now)) {
+        throw StateError('Sitters can only undo their own meal log within 10 minutes.');
+      }
     }
 
     final recentSnap = await householdDocRef
@@ -405,13 +516,11 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
         .orderBy('fedAt', descending: true)
         .limit(6)
         .get();
-
     final updatedTodayMeals = Map<String, FeedingEvent>.of(household.todayMeals)..remove(feedingId);
     final verifiedSubcollectionMeals = <FeedingEvent>[
       for (final doc in recentSnap.docs)
         if (doc.id != feedingId) FirestoreHouseholdMapper.feedingFromFirestore(doc.id, doc.data()),
     ];
-
     final sortedCandidates = HouseholdStatePolicy.rankPreviousFeedingCandidates(
       updatedTodayMeals: updatedTodayMeals,
       historyMeals: verifiedSubcollectionMeals,
@@ -440,8 +549,6 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
           previousLatest.fedByUid == requestingUid) {
         rethrow;
       }
-      // Fallback if security rules enforce `lastFeeding.fedByUid == request.auth.uid`:
-      // keep `todayMeals` intact while restoring `lastFeeding` to caller's latest meal or null.
       await commitUndo(sortedCandidates.where((m) => m.fedByUid == requestingUid).firstOrNull);
     }
   }
@@ -466,7 +573,6 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
       caloriesPerUnit: caloriesPerUnit,
       note: note,
     );
-
     final householdDocRef = _householdsRef.doc(householdId);
     return _firestore.runTransaction<TreatEvent>((transaction) async {
       final snap = await transaction.get(householdDocRef);
@@ -475,8 +581,8 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
       }
 
       final household = FirestoreHouseholdMapper.householdFromFirestore(snap.id, snap.data()!);
-      if (!household.members.containsKey(givenByUid)) {
-        throw StateError('Only household members can log treats.');
+      if (!household.canAccess(givenByUid, now)) {
+        throw StateError('Only household members or active sitters can log treats.');
       }
       final newTreat = HouseholdStatePolicy.buildTreatEvent(
         household: household,
@@ -493,7 +599,6 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
         <TreatEvent>[newTreat, ...household.todayTreats],
         newTreat.logicalDate,
       );
-
       transaction.set(
         householdDocRef.collection('treats').doc(newTreat.id),
         FirestoreHouseholdMapper.treatToFirestoreMap(newTreat),
@@ -514,16 +619,27 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
   }) async {
     final householdDocRef = _householdsRef.doc(householdId);
     final treatDocRef = householdDocRef.collection('treats').doc(treatId);
-
     await _firestore.runTransaction<void>((transaction) async {
       final snap = await transaction.get(householdDocRef);
       if (!snap.exists || snap.data() == null) return;
 
+      final now = DateTime.now();
       final household = FirestoreHouseholdMapper.householdFromFirestore(snap.id, snap.data()!);
-      if (!household.members.containsKey(requestingUid)) {
-        throw StateError('Only household members can delete treats.');
+      if (!household.canAccess(requestingUid, now)) {
+        throw StateError('Only household members or active sitters can delete treats.');
       }
-
+      if (!household.isMember(requestingUid)) {
+        TreatEvent? target = household.todayTreats.where((t) => t.id == treatId).firstOrNull;
+        if (target == null) {
+          final treatSnap = await transaction.get(treatDocRef);
+          if (!treatSnap.exists || treatSnap.data() == null) return;
+          target = TreatEvent.fromJson(treatSnap.data()!, fallbackId: treatSnap.id);
+        }
+        if (target.givenByUid != requestingUid ||
+            !HouseholdStatePolicy.canSitterUndo(eventTime: target.givenAt, now: now)) {
+          throw StateError('Sitters can only undo their own treat log within 10 minutes.');
+        }
+      }
       transaction.delete(treatDocRef);
       transaction.update(householdDocRef, <String, Object?>{
         'todayTreats': household.todayTreats

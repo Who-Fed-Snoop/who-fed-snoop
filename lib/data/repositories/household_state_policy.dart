@@ -4,19 +4,23 @@ import '../../domain/models/active_meal_window.dart';
 import '../../domain/models/feeding_event.dart';
 import '../../domain/models/household.dart';
 import '../../domain/models/meal_schedule.dart';
+import '../../domain/models/pet_avatar.dart';
 import '../../domain/models/treat_event.dart';
 
 /// Shared validation, pruning, sanitization, and state-transition rules
 /// enforced consistently by both [InMemoryHouseholdRepository] and
 /// [FirestoreHouseholdRepository].
 abstract final class HouseholdStatePolicy {
-  static const String defaultHouseholdId = 'household_snoop_01';
+  static const String defaultHouseholdId = Household.defaultHouseholdId;
   static const String defaultJoinCode = 'SNOOP4';
   static const String keniUid = 'uid_keni';
   static const String ashleyUid = 'uid_ashley';
   static const String defaultPetName = 'Snoop';
   static const int defaultDailyTreatLimit = 4;
+  static const Duration sitterUndoWindow = Duration(minutes: 10);
   static const String crockfordBase32Alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  static final RegExp joinCodePattern = RegExp(r'^[A-Z0-9]{6}$');
+  static final RegExp sitterTokenPattern = RegExp(r'^[A-Za-z0-9_-]{12,32}$');
   static final RegExp nfcTagTokenPattern = RegExp(r'^[A-Za-z0-9_-]{8,32}$');
 
   static int _idSequence = 0;
@@ -25,21 +29,25 @@ abstract final class HouseholdStatePolicy {
   static String nextUniqueSuffix() => (++_idSequence).toRadixString(36);
 
   /// Trims [raw], falls back to [fallback] when empty, and truncates to [maxLength].
-  static String sanitizeName(
+  static String sanitizeName(String raw, {required String fallback, required int maxLength}) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return fallback;
+    return trimmed.length <= maxLength ? trimmed : trimmed.substring(0, maxLength);
+  }
+
+  /// Strips line breaks before applying [sanitizeName] for single-line rule regexes.
+  static String sanitizeSingleLineName(
     String raw, {
     required String fallback,
     required int maxLength,
-  }) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return fallback;
-    if (trimmed.length <= maxLength) return trimmed;
-    return trimmed.substring(0, maxLength);
-  }
+  }) =>
+      sanitizeName(
+        raw.replaceAll(RegExp(r'[\r\n]+'), ' '),
+        fallback: fallback,
+        maxLength: maxLength,
+      );
 
   /// Resolves a Scoop Holder display [name] to its canonical in-memory UID.
-  ///
-  /// Returns [fallback] when provided for non-preset names; otherwise derives
-  /// a deterministic `uid_<slug>` identifier.
   static String resolveInMemoryUidForName(String name, {String? fallback}) {
     final lower = name.trim().toLowerCase();
     if (lower == 'keni') return keniUid;
@@ -67,12 +75,8 @@ abstract final class HouseholdStatePolicy {
   }
 
   /// Computes a non-clobbering `members[memberUid]` display name update.
-  static ({
-    Household household,
-    HouseholdMember member,
-    bool changed,
-    bool isNewMember,
-  }) applyMemberNameUpdate(
+  static ({Household household, HouseholdMember member, bool changed, bool isNewMember})
+      applyMemberNameUpdate(
     Household household, {
     required String memberUid,
     required String memberName,
@@ -90,6 +94,7 @@ abstract final class HouseholdStatePolicy {
             name: cleanName,
             fcmToken: existingMember.fcmToken,
             joinedAt: existingMember.joinedAt,
+            joinedWithCode: existingMember.joinedWithCode,
           )
         : HouseholdMember(uid: memberUid, name: cleanName, joinedAt: now);
 
@@ -104,11 +109,39 @@ abstract final class HouseholdStatePolicy {
     );
   }
 
+  /// Validates optional pet profile fields against Firestore rules bounds.
+  static ({String? petSubtitle, int? weightLbs, String? careNotes}) validatePetProfileInputs({
+    String? petSubtitle,
+    int? weightLbs,
+    String? careNotes,
+  }) {
+    final trimmedSubtitle = petSubtitle?.trim();
+    if (trimmedSubtitle != null && trimmedSubtitle.length > 60) {
+      throw ArgumentError('Pet subtitle must be at most 60 characters.');
+    }
+    if (weightLbs != null && (weightLbs < 1 || weightLbs > 250)) {
+      throw ArgumentError('Pet weight must be between 1 and 250 lbs.');
+    }
+    final trimmedNotes = careNotes?.trim();
+    if (trimmedNotes != null && trimmedNotes.length > 500) {
+      throw ArgumentError('Care notes must be at most 500 characters.');
+    }
+    return (
+      petSubtitle: (trimmedSubtitle != null && trimmedSubtitle.isNotEmpty) ? trimmedSubtitle : null,
+      weightLbs: weightLbs,
+      careNotes: (trimmedNotes != null && trimmedNotes.isNotEmpty) ? trimmedNotes : null,
+    );
+  }
+
   /// Validates settings updates and returns the sanitized pet name (if provided).
   static String? validateSettingsInputs({
     MealSchedule? schedule,
     int? dailyTreatLimit,
     String? petName,
+    PetAvatar? petAvatar,
+    String? petSubtitle,
+    int? weightLbs,
+    String? careNotes,
   }) {
     if (schedule != null) {
       final validationError = schedule.validate();
@@ -117,6 +150,7 @@ abstract final class HouseholdStatePolicy {
     if (dailyTreatLimit != null && (dailyTreatLimit < 1 || dailyTreatLimit > 50)) {
       throw ArgumentError('Daily treat limit must be between 1 and 50.');
     }
+    validatePetProfileInputs(petSubtitle: petSubtitle, weightLbs: weightLbs, careNotes: careNotes);
     if (petName == null) return null;
     final trimmed = petName.trim();
     if (trimmed.isEmpty || trimmed.length > 40) {
@@ -124,6 +158,10 @@ abstract final class HouseholdStatePolicy {
     }
     return trimmed;
   }
+
+  /// Returns `true` when an active sitter is still within the 10-minute own-log undo window.
+  static bool canSitterUndo({required DateTime eventTime, required DateTime now}) =>
+      now.difference(eventTime) < sitterUndoWindow;
 
   /// Validates and normalizes treat logging inputs against Firestore rules bounds.
   static ({
@@ -319,19 +357,30 @@ abstract final class HouseholdStatePolicy {
     return candidates.isNotEmpty ? candidates.first : null;
   }
 
-  /// Generates a 6-character household join code (`<4 letters><2 digits>`).
-  static String generateJoinCode(String petName, {Random? random}) {
-    final letters =
-        petName.toUpperCase().replaceAll(RegExp(r'[^A-Z]'), '').padRight(4, 'X').substring(0, 4);
-    final digits = ((random ?? Random()).nextInt(90) + 10).toString();
-    return '$letters$digits';
-  }
+  /// Returns `true` when [code] satisfies the `/joinCodes/{code}` format (`^[A-Z0-9]{6}$`).
+  static bool isValidJoinCode(String code) => joinCodePattern.hasMatch(code.trim().toUpperCase());
+
+  /// Returns `true` when [token] satisfies `/sitterPasses/{token}` (`^[A-Za-z0-9_-]{12,32}$`).
+  static bool isValidSitterToken(String token) => sitterTokenPattern.hasMatch(token.trim());
+
+  /// Generates a 6-character unambiguous Crockford Base32 household join code.
+  ///
+  /// [petName] is accepted optionally for backwards call-site compatibility and ignored.
+  static String generateJoinCode([String? petName, Random? random]) =>
+      _randomCrockfordCode(6, random);
+
+  /// Generates a 12-character unambiguous Crockford Base32 sitter pass token.
+  static String generateSitterToken({int length = 12, Random? random}) =>
+      _randomCrockfordCode(length, random);
 
   /// Returns `true` when [token] satisfies the `/nfcTags/{tagToken}` rules constraint (`8..32` URL-safe chars).
   static bool isValidNfcTagToken(String token) => nfcTagTokenPattern.hasMatch(token.trim());
 
   /// Mints an unambiguous Crockford Base32 NFC tag token (`12` chars by default) for `/t/{tagToken}`.
-  static String generateNfcTagToken({int length = 12, Random? random}) {
+  static String generateNfcTagToken({int length = 12, Random? random}) =>
+      _randomCrockfordCode(length, random);
+
+  static String _randomCrockfordCode(int length, Random? random) {
     final rng = random ?? _safeSecureRandom();
     final buffer = StringBuffer();
     for (var i = 0; i < length; i += 1) {

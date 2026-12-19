@@ -2,6 +2,8 @@ import '../../domain/models/feeding_event.dart';
 import '../../domain/models/household.dart';
 import '../../domain/models/meal_schedule.dart';
 import '../../domain/models/nfc_tag.dart';
+import '../../domain/models/pet_avatar.dart';
+import '../../domain/models/sitter_pass.dart';
 import '../../domain/models/treat_event.dart';
 
 export 'in_memory_household_repository.dart';
@@ -28,6 +30,10 @@ abstract class HouseholdRepository {
     required String memberUid,
     required String memberName,
     required String petName,
+    PetAvatar petAvatar = PetAvatar.doodle,
+    String? petSubtitle,
+    int? weightLbs,
+    String? careNotes,
   });
 
   /// Joins an existing household using its 6-character [joinCode].
@@ -44,14 +50,53 @@ abstract class HouseholdRepository {
     required String memberName,
   });
 
-  /// Updates household configuration (`schedule`, `dailyTreatLimit`, `petName`).
+  /// Updates household configuration (`schedule`, `dailyTreatLimit`, `petName`, and pet profile).
   Future<Household> updateHouseholdSettings({
     required String householdId,
     required String requestingUid,
     MealSchedule? schedule,
     int? dailyTreatLimit,
     String? petName,
+    PetAvatar? petAvatar,
+    String? petSubtitle,
+    bool clearPetSubtitle = false,
+    int? weightLbs,
+    bool clearWeightLbs = false,
+    String? careNotes,
+    bool clearCareNotes = false,
   });
+
+  /// Creates or rotates a temporary revocable sitter pass (clears existing sitters).
+  Future<SitterPass> createOrRotateSitterPass({
+    required String householdId,
+    required String requestingUid,
+    Duration? expiresIn,
+  });
+
+  /// Revokes the active sitter pass and clears registered sitters.
+  Future<void> revokeSitterPass({
+    required String householdId,
+    required String requestingUid,
+  });
+
+  /// Redeems [sitterToken] and registers [sitterUid] as an active sitter.
+  Future<Household> joinAsSitterByToken({
+    required String sitterToken,
+    required String sitterUid,
+    required String sitterName,
+  });
+
+  /// Leaves a multi-member household or deletes the household if [memberUid] is the sole member.
+  Future<void> leaveHousehold({
+    required String householdId,
+    required String memberUid,
+  });
+
+  /// Loads the user's indexed household IDs from `/users/{uid}`.
+  Future<List<String>> loadUserHouseholdIds(String uid);
+
+  /// Deletes the user's `/users/{uid}` index document.
+  Future<void> deleteUserProfile(String uid);
 
   /// Logs a meal for the active window using a deterministic ID (`YYYY-MM-DD_windowId`)
   /// so simultaneous taps from Keni & Ashley are idempotent and never double-log.

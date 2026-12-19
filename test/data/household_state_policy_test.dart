@@ -167,8 +167,8 @@ void main() {
         throwsArgumentError,
       );
 
-      final code = HouseholdStatePolicy.generateJoinCode('Snoop', random: Random(7));
-      expect(code, matches(RegExp(r'^SNOO\d{2}$')));
+      final code = HouseholdStatePolicy.generateJoinCode('Snoop', Random(7));
+      expect(code, matches(RegExp(r'^[A-HJ-NP-Z2-9]{6}$')));
     });
 
     test('pruneTodayMeals & pruneTodayTreats enforce caps and logical date retention', () {

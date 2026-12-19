@@ -5,6 +5,8 @@ import 'package:who_fed_snoop/domain/models/feeding_event.dart';
 import 'package:who_fed_snoop/domain/models/household.dart';
 import 'package:who_fed_snoop/domain/models/meal_window.dart';
 import 'package:who_fed_snoop/domain/models/nfc_tag.dart';
+import 'package:who_fed_snoop/domain/models/pet_avatar.dart';
+import 'package:who_fed_snoop/domain/models/sitter_pass.dart';
 import 'package:who_fed_snoop/domain/models/treat_event.dart';
 
 /// Test repository wrapper supporting controllable stream delays, slow writes,
@@ -42,6 +44,12 @@ class ControllableHouseholdRepository implements HouseholdRepository {
   int lookupNfcTagCalls = 0;
   int claimNfcTagCalls = 0;
   int unlinkNfcTagCalls = 0;
+  int createSitterPassCalls = 0;
+  int revokeSitterPassCalls = 0;
+  int joinAsSitterCalls = 0;
+  int leaveHouseholdCalls = 0;
+  int loadUserHouseholdIdsCalls = 0;
+  int deleteUserProfileCalls = 0;
 
   @override
   Stream<Household?> watchHousehold(String householdId) async* {
@@ -87,6 +95,10 @@ class ControllableHouseholdRepository implements HouseholdRepository {
     required String memberUid,
     required String memberName,
     required String petName,
+    PetAvatar petAvatar = PetAvatar.doodle,
+    String? petSubtitle,
+    int? weightLbs,
+    String? careNotes,
   }) async {
     createCallCount += 1;
     final gate = createGate;
@@ -97,6 +109,10 @@ class ControllableHouseholdRepository implements HouseholdRepository {
       memberUid: memberUid,
       memberName: memberName,
       petName: petName,
+      petAvatar: petAvatar,
+      petSubtitle: petSubtitle,
+      weightLbs: weightLbs,
+      careNotes: careNotes,
     );
   }
 
@@ -146,6 +162,13 @@ class ControllableHouseholdRepository implements HouseholdRepository {
     MealSchedule? schedule,
     int? dailyTreatLimit,
     String? petName,
+    PetAvatar? petAvatar,
+    String? petSubtitle,
+    bool clearPetSubtitle = false,
+    int? weightLbs,
+    bool clearWeightLbs = false,
+    String? careNotes,
+    bool clearCareNotes = false,
   }) async {
     final gate = updateSettingsGate;
     if (gate != null && !gate.isCompleted) {
@@ -160,7 +183,78 @@ class ControllableHouseholdRepository implements HouseholdRepository {
       schedule: schedule,
       dailyTreatLimit: dailyTreatLimit,
       petName: petName,
+      petAvatar: petAvatar,
+      petSubtitle: petSubtitle,
+      clearPetSubtitle: clearPetSubtitle,
+      weightLbs: weightLbs,
+      clearWeightLbs: clearWeightLbs,
+      careNotes: careNotes,
+      clearCareNotes: clearCareNotes,
     );
+  }
+
+  @override
+  Future<SitterPass> createOrRotateSitterPass({
+    required String householdId,
+    required String requestingUid,
+    Duration? expiresIn,
+  }) {
+    createSitterPassCalls += 1;
+    return _delegate.createOrRotateSitterPass(
+      householdId: householdId,
+      requestingUid: requestingUid,
+      expiresIn: expiresIn,
+    );
+  }
+
+  @override
+  Future<void> revokeSitterPass({
+    required String householdId,
+    required String requestingUid,
+  }) {
+    revokeSitterPassCalls += 1;
+    return _delegate.revokeSitterPass(
+      householdId: householdId,
+      requestingUid: requestingUid,
+    );
+  }
+
+  @override
+  Future<Household> joinAsSitterByToken({
+    required String sitterToken,
+    required String sitterUid,
+    required String sitterName,
+  }) {
+    joinAsSitterCalls += 1;
+    return _delegate.joinAsSitterByToken(
+      sitterToken: sitterToken,
+      sitterUid: sitterUid,
+      sitterName: sitterName,
+    );
+  }
+
+  @override
+  Future<void> leaveHousehold({
+    required String householdId,
+    required String memberUid,
+  }) {
+    leaveHouseholdCalls += 1;
+    return _delegate.leaveHousehold(
+      householdId: householdId,
+      memberUid: memberUid,
+    );
+  }
+
+  @override
+  Future<List<String>> loadUserHouseholdIds(String uid) {
+    loadUserHouseholdIdsCalls += 1;
+    return _delegate.loadUserHouseholdIds(uid);
+  }
+
+  @override
+  Future<void> deleteUserProfile(String uid) {
+    deleteUserProfileCalls += 1;
+    return _delegate.deleteUserProfile(uid);
   }
 
   @override

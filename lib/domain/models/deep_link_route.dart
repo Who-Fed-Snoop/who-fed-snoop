@@ -32,6 +32,7 @@ class WhofedsnoopDeepLink {
   };
 
   static final RegExp _nfcTagTokenPattern = RegExp(r'^[A-Za-z0-9_-]{8,32}$');
+  static final RegExp _sitterTokenPattern = RegExp(r'^[A-Za-z0-9_-]{6,32}$');
 
   final DeepLinkKind kind;
 
@@ -92,6 +93,9 @@ class WhofedsnoopDeepLink {
           targetId: value.toUpperCase(),
         );
       case 's':
+        if (!_sitterTokenPattern.hasMatch(value)) {
+          return null;
+        }
         return WhofedsnoopDeepLink(
           kind: DeepLinkKind.sitterGuestPass,
           targetId: value,
