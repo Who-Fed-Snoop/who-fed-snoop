@@ -278,3 +278,84 @@ test("findStaleDevices returns only devices with invalid or unregistered token e
     ["dev_2"]
   );
 });
+
+test("sitter-logged meal notifies all household members' devices and excludes sitter UID/tokens", () => {
+  const recipients = collectRecipientDevices(
+    [
+      {
+        source: "device",
+        docId: "dev_keni_phone",
+        uid: "uid_keni",
+        token: "tok_keni_1",
+        platform: "android",
+        treatAlertsEnabled: true,
+      },
+      {
+        source: "device",
+        docId: "dev_ashley_phone",
+        uid: "uid_ashley",
+        token: "tok_ashley_1",
+        platform: "ios",
+        treatAlertsEnabled: false,
+      },
+      {
+        source: "device",
+        docId: "dev_sitter_phone",
+        uid: "uid_sitter",
+        token: "tok_sitter_1",
+        platform: "android",
+        treatAlertsEnabled: false,
+      },
+      {
+        source: "device",
+        docId: "dev_keni_shared_sitter_tok",
+        uid: "uid_keni",
+        token: "tok_sitter_1",
+        platform: "android",
+        treatAlertsEnabled: false,
+      },
+    ],
+    {
+      uid_keni: { name: "Keni", fcmToken: "tok_keni_legacy" },
+      uid_ashley: { name: "Ashley", fcmToken: "tok_ashley_1" },
+      uid_sitter: { name: "Sitter Sam", fcmToken: "tok_sitter_legacy" },
+    },
+    "uid_sitter"
+  );
+
+  assert.deepEqual(
+    recipients.map((r) => r.token),
+    ["tok_keni_1", "tok_ashley_1", "tok_keni_legacy"]
+  );
+  assert.ok(recipients.every((r) => r.uid !== "uid_sitter"));
+
+  const message = buildMealLoggedMessage({
+    householdId: "household_snoop_01",
+    feedingId: "2026-12-12_dinner",
+    petName: "Snoop",
+    feeding: {
+      mealPeriod: "dinner",
+      windowId: "dinner",
+      windowLabel: "Dinner",
+      windowDate: "2026-12-12",
+      fedByUid: "uid_sitter",
+      fedByName: "Sitter Sam",
+      fedAt: "2026-12-12T18:00:00Z",
+      isExtraMeal: false,
+    },
+    tokens: recipients.map((r) => r.token),
+  });
+
+  assert.deepEqual(message.tokens, [
+    "tok_keni_1",
+    "tok_ashley_1",
+    "tok_keni_legacy",
+  ]);
+  assert.equal(message.notification?.title, "🐾 Snoop is fed!");
+  assert.equal(message.notification?.body, "Sitter Sam fed Snoop Dinner.");
+  assert.equal(message.data?.fedByName, "Sitter Sam");
+  assert.equal(
+    message.data?.deepLink,
+    "https://whofedsnoop.com/h/household_snoop_01"
+  );
+});
