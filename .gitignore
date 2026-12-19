@@ -41,3 +41,9 @@ functions/lib/
 google-services.json
 GoogleService-Info.plist
 
+# Fastlane / Play release secrets
+android/fastlane/play-service-account.json
+android/fastlane/*.json
+android/vendor/
+android/.bundle/
+
