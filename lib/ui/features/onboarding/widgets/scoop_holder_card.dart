@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../data/repositories/household_repository.dart';
+import '../../../../domain/models/household.dart';
 import '../../../core/app_theme.dart';
 import '../../feeder/view_models/feeder_view_model.dart';
 
@@ -37,16 +38,31 @@ class ScoopHolderCard extends StatelessWidget {
   static const Key simulatePartnerButtonKey = ValueKey<String>(
     'simulate_partner_button',
   );
-  static const Key errorBannerKey = ValueKey<String>('scoop_holder_error_banner');
+  static const Key errorBannerKey = ValueKey<String>(
+    'scoop_holder_error_banner',
+  );
 
   @override
   Widget build(BuildContext context) {
     final palette = context.snoopPalette;
+    final household = viewModel.household;
+    final isClassic = household?.isClassicSnoopHousehold ?? false;
+    final members = _sortedMembers(household);
     final normalizedName = viewModel.currentMemberName.trim().toLowerCase();
     final isKeni = normalizedName == 'keni';
     final isAshley = normalizedName == 'ashley';
-    final isCustomOrSitter = !isKeni && !isAshley;
-    final partnerName = isKeni ? 'Ashley' : 'Keni';
+    final isInMemberChips = isClassic
+        ? (isKeni || isAshley)
+        : members.any(
+            (m) =>
+                m.uid == viewModel.currentMemberUid ||
+                m.name.trim().toLowerCase() == normalizedName,
+          );
+    final partnerName = _partnerLabel(
+      isClassic: isClassic,
+      isKeni: isKeni,
+      members: members,
+    );
     final isInteractive = enabled && !viewModel.isSwitchingMember;
 
     return Container(
@@ -108,37 +124,53 @@ class ScoopHolderCard extends StatelessWidget {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
-              ChoiceChip(
-                key: keniChipKey,
-                label: const Text('Keni'),
-                selected: isKeni,
-                materialTapTargetSize: MaterialTapTargetSize.padded,
-                onSelected: isInteractive
-                    ? (_) {
-                        HapticFeedback.selectionClick();
-                        onSelectMember(
-                          uid: InMemoryHouseholdRepository.keniUid,
-                          name: 'Keni',
-                        );
-                      }
-                    : null,
-              ),
-              ChoiceChip(
-                key: ashleyChipKey,
-                label: const Text('Ashley'),
-                selected: isAshley,
-                materialTapTargetSize: MaterialTapTargetSize.padded,
-                onSelected: isInteractive
-                    ? (_) {
-                        HapticFeedback.selectionClick();
-                        onSelectMember(
-                          uid: InMemoryHouseholdRepository.ashleyUid,
-                          name: 'Ashley',
-                        );
-                      }
-                    : null,
-              ),
-              if (isCustomOrSitter)
+              if (isClassic) ...<Widget>[
+                ChoiceChip(
+                  key: keniChipKey,
+                  label: const Text('Keni'),
+                  selected: isKeni,
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
+                  onSelected: isInteractive
+                      ? (_) {
+                          HapticFeedback.selectionClick();
+                          onSelectMember(
+                            uid: InMemoryHouseholdRepository.keniUid,
+                            name: 'Keni',
+                          );
+                        }
+                      : null,
+                ),
+                ChoiceChip(
+                  key: ashleyChipKey,
+                  label: const Text('Ashley'),
+                  selected: isAshley,
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
+                  onSelected: isInteractive
+                      ? (_) {
+                          HapticFeedback.selectionClick();
+                          onSelectMember(
+                            uid: InMemoryHouseholdRepository.ashleyUid,
+                            name: 'Ashley',
+                          );
+                        }
+                      : null,
+                ),
+              ] else
+                for (final member in members)
+                  ChoiceChip(
+                    key: ValueKey<String>('pack_hq_member_chip_${member.uid}'),
+                    label: Text(member.name),
+                    selected: member.uid == viewModel.currentMemberUid ||
+                        member.name.trim().toLowerCase() == normalizedName,
+                    materialTapTargetSize: MaterialTapTargetSize.padded,
+                    onSelected: isInteractive
+                        ? (_) {
+                            HapticFeedback.selectionClick();
+                            onSelectMember(uid: member.uid, name: member.name);
+                          }
+                        : null,
+                  ),
+              if (!isInMemberChips)
                 ChoiceChip(
                   key: customChipKey,
                   label: Text(
@@ -215,6 +247,25 @@ class ScoopHolderCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  static List<HouseholdMember> _sortedMembers(Household? household) {
+    if (household == null) return const <HouseholdMember>[];
+    final list = household.members.values.toList(growable: false);
+    list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return list;
+  }
+
+  String _partnerLabel({
+    required bool isClassic,
+    required bool isKeni,
+    required List<HouseholdMember> members,
+  }) {
+    if (isClassic) return isKeni ? 'Ashley' : 'Keni';
+    for (final member in members) {
+      if (member.uid != viewModel.currentMemberUid) return member.name;
+    }
+    return 'Partner';
   }
 }
 

@@ -1,26 +1,33 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../data/repositories/household_state_policy.dart';
 import '../../../../domain/models/deep_link_route.dart';
+import '../../../../domain/models/pet_avatar.dart';
 import '../../../core/app_theme.dart';
 import '../../../core/snoop_mascot.dart';
 import '../../feeder/view_models/feeder_view_model.dart';
 import '../../feeder/widgets/home_widget_preview_card.dart';
 import '../../settings/views/household_settings_sheet.dart';
+import '../widgets/pack_hq_account_card.dart';
 import '../widgets/pack_hq_appearance_card.dart';
 import '../widgets/pack_hq_header_and_form.dart';
 import '../widgets/pack_hq_info_cards.dart';
 import '../widgets/pack_hq_nfc_writer_card.dart';
 import '../widgets/pack_hq_notifications_card.dart';
+import '../widgets/pack_hq_sitter_pass_card.dart';
 import '../widgets/scoop_holder_card.dart';
 
+export '../widgets/pack_hq_account_card.dart' show PackHqAccountCard;
 export '../widgets/pack_hq_appearance_card.dart' show PackHqAppearanceCard;
 export '../widgets/pack_hq_header_and_form.dart' show PackHqHeaderCard, PackHqSetupFormCard;
 export '../widgets/pack_hq_info_cards.dart'
     show PackHqSmartLinksSection, ScheduleAndTreatGoalCard, SmartPassCard;
 export '../widgets/pack_hq_nfc_writer_card.dart' show PackHqNfcWriterCard;
 export '../widgets/pack_hq_notifications_card.dart' show PackHqNotificationsCard;
+export '../widgets/pack_hq_sitter_pass_card.dart'
+    show PackHqSitterModeBanner, PackHqSitterPassCard, SitterPassExpiryOption;
 export '../widgets/scoop_holder_card.dart' show CustomScoopHolderDialog, ScoopHolderCard;
 export 'nfc_sticker_writer_sheet.dart' show NfcStickerWriterSheet;
 
@@ -55,6 +62,9 @@ class OnboardingSheet extends StatefulWidget {
   static const Key errorBannerKey = PackHqSetupFormCard.errorBannerKey;
   static const Key scoopHolderErrorBannerKey = ScoopHolderCard.errorBannerKey;
   static const Key smartLinkCopiedBannerKey = PackHqSmartLinksSection.copiedBannerKey;
+  static const Key petProfileSummaryKey = ValueKey<String>(
+    'pack_hq_pet_profile_summary',
+  );
 
   /// Maximum member display name length matching `firestore.rules` (`1..50`).
   static const int maxMemberNameLength = PackHqSetupFormCard.maxMemberNameLength;
@@ -137,7 +147,9 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
       );
     } on Object catch (e) {
       if (mounted && !_didPop) {
-        setState(() => _scoopHolderError = FeederViewModel.formatErrorMessage(e));
+        setState(
+          () => _scoopHolderError = FeederViewModel.formatErrorMessage(e),
+        );
       }
     }
   }
@@ -149,7 +161,9 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
       await widget.viewModel.simulatePartnerFeed(rethrowOnError: true);
     } on Object catch (e) {
       if (mounted && !_didPop) {
-        setState(() => _scoopHolderError = FeederViewModel.formatErrorMessage(e));
+        setState(
+          () => _scoopHolderError = FeederViewModel.formatErrorMessage(e),
+        );
       }
     }
   }
@@ -172,12 +186,12 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
     await _selectScoopHolder(uid: uid, name: chosenName);
   }
 
-  Future<void> _openScheduleSettings(
-    BuildContext context,
-    String petName,
-  ) async {
-    if (_isOpeningSettings || _isSubmitting || _didPop) return;
+  Future<void> _openScheduleSettings(BuildContext context, String petName) async {
+    if (_isOpeningSettings || _isSubmitting || _didPop || !widget.viewModel.canEditSettings) {
+      return;
+    }
     _isOpeningSettings = true;
+    final household = widget.viewModel.household;
     try {
       await showModalBottomSheet<void>(
         context: context,
@@ -188,9 +202,36 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
           initialSchedule: widget.viewModel.schedule,
           initialDailyTreatLimit: widget.viewModel.dailyTreatLimit,
           todayLoggedWindowIds: widget.viewModel.todayLoggedWindowIds,
+          showPetProfileSection: true,
+          initialPetAvatar: household?.petAvatar ?? PetAvatar.doodle,
+          initialPetSubtitle: household?.petSubtitle,
+          initialWeightLbs: household?.weightLbs,
+          initialCareNotes: household?.careNotes,
           onSave: (schedule, dailyTreatLimit) => widget.viewModel.updateHouseholdSettings(
             schedule: schedule,
             dailyTreatLimit: dailyTreatLimit,
+            rethrowOnError: true,
+          ),
+          onSaveWithProfile: ({
+            required schedule,
+            required dailyTreatLimit,
+            required petName,
+            required petAvatar,
+            petSubtitle,
+            weightLbs,
+            careNotes,
+          }) =>
+              widget.viewModel.updateHouseholdSettings(
+            schedule: schedule,
+            dailyTreatLimit: dailyTreatLimit,
+            petName: petName,
+            petAvatar: petAvatar,
+            petSubtitle: petSubtitle,
+            clearPetSubtitle: petSubtitle == null || petSubtitle.trim().isEmpty,
+            weightLbs: weightLbs,
+            clearWeightLbs: weightLbs == null,
+            careNotes: careNotes,
+            clearCareNotes: careNotes == null || careNotes.trim().isEmpty,
             rethrowOnError: true,
           ),
         ),
@@ -268,13 +309,39 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
     }
   }
 
+  void _popOnce() {
+    if (mounted && !_didPop) {
+      _didPop = true;
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _leaveSitterSession() async {
+    if (_isSubmitting || _didPop) return;
+    setState(() => _scoopHolderError = null);
+    try {
+      await widget.viewModel.leaveActiveHousehold(rethrowOnError: true);
+      _popOnce();
+    } on Object catch (e) {
+      if (mounted && !_didPop) {
+        setState(
+          () => _scoopHolderError = FeederViewModel.formatErrorMessage(e),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.snoopPalette;
+    final showAndroidWidgetPreview = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
     return ListenableBuilder(
       listenable: widget.viewModel,
       builder: (context, _) {
-        final household = widget.viewModel.household;
+        final vm = widget.viewModel;
+        final household = vm.household;
+        final isSitter = vm.isSitterMode;
+        final isClassic = household?.isClassicSnoopHousehold ?? false;
         final rawPetName = household?.petName.trim() ?? '';
         final petName = rawPetName.isEmpty ? 'Snoop' : rawPetName;
         final joinCode = household?.joinCode ?? 'SNOOP4';
@@ -290,7 +357,9 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
               key: OnboardingSheet.sheetKey,
               decoration: BoxDecoration(
                 color: palette.pageBackground,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(28),
+                ),
                 border: Border(
                   top: BorderSide(color: palette.borderColor, width: 3),
                   left: BorderSide(color: palette.borderColor, width: 3),
@@ -319,62 +388,120 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    PackHqHeaderCard(petName: petName, joinCode: joinCode),
-                    const SizedBox(height: 14),
-                    ScoopHolderCard(
-                      viewModel: widget.viewModel,
-                      enabled: !_isSubmitting,
-                      errorMessage: _scoopHolderError,
-                      onSelectMember: _selectScoopHolder,
-                      onCustomName: _openCustomScoopHolderDialog,
-                      onSimulatePartner: _simulatePartner,
+                    PackHqHeaderCard(
+                      petName: petName,
+                      joinCode: isSitter ? 'SITTER' : joinCode,
                     ),
                     const SizedBox(height: 14),
-                    ScheduleAndTreatGoalCard(
-                      cardKey: OnboardingSheet.scheduleSettingsCardKey,
-                      buttonKey: OnboardingSheet.openScheduleSettingsButtonKey,
-                      schedule: widget.viewModel.schedule,
-                      dailyTreatLimit: widget.viewModel.dailyTreatLimit,
-                      enabled: !_isSubmitting,
-                      onConfigure: () => _openScheduleSettings(context, petName),
-                    ),
-                    const SizedBox(height: 16),
-                    PackHqSetupFormCard(
-                      isJoinMode: _isJoinMode,
-                      isSubmitting: _isSubmitting,
-                      localError: _localError,
-                      nameController: _nameController,
-                      codeController: _codeController,
-                      petNameController: _petNameController,
-                      onModeChanged: (isJoin) => setState(() {
-                        _isJoinMode = isJoin;
-                        _localError = null;
-                      }),
-                      onSubmit: _submit,
-                    ),
+                    if (isSitter) ...<Widget>[
+                      PackHqSitterModeBanner(
+                        careNotes: household?.careNotes,
+                        isBusy: vm.isAccountBusy,
+                        onLeaveSession: _leaveSitterSession,
+                      ),
+                      if (_scoopHolderError != null) ...<Widget>[
+                        const SizedBox(height: 8),
+                        Text(
+                          _scoopHolderError!,
+                          style: TextStyle(
+                            color: palette.alertAccent,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ] else ...<Widget>[
+                      ScoopHolderCard(
+                        viewModel: vm,
+                        enabled: !_isSubmitting,
+                        errorMessage: _scoopHolderError,
+                        onSelectMember: _selectScoopHolder,
+                        onCustomName: _openCustomScoopHolderDialog,
+                        onSimulatePartner: _simulatePartner,
+                      ),
+                      const SizedBox(height: 14),
+                      ScheduleAndTreatGoalCard(
+                        cardKey: OnboardingSheet.scheduleSettingsCardKey,
+                        buttonKey: OnboardingSheet.openScheduleSettingsButtonKey,
+                        schedule: vm.schedule,
+                        dailyTreatLimit: vm.dailyTreatLimit,
+                        enabled: !_isSubmitting,
+                        onConfigure: () => _openScheduleSettings(context, petName),
+                      ),
+                      const SizedBox(height: 16),
+                      PackHqSetupFormCard(
+                        isJoinMode: _isJoinMode,
+                        isSubmitting: _isSubmitting,
+                        localError: _localError,
+                        nameController: _nameController,
+                        codeController: _codeController,
+                        petNameController: _petNameController,
+                        onModeChanged: (isJoin) => setState(() {
+                          _isJoinMode = isJoin;
+                          _localError = null;
+                        }),
+                        onSubmit: _submit,
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     const PackHqAppearanceCard(),
                     const SizedBox(height: 14),
-                    PackHqNotificationsCard(viewModel: widget.viewModel),
-                    const SizedBox(height: 14),
-                    PackHqNfcWriterCard(viewModel: widget.viewModel),
-                    if (widget.viewModel.widgetSnapshot != null) ...<Widget>[
+                    PackHqNotificationsCard(viewModel: vm),
+                    if (!isSitter) ...<Widget>[
+                      const SizedBox(height: 14),
+                      PackHqNfcWriterCard(viewModel: vm),
+                    ],
+                    if (showAndroidWidgetPreview && vm.widgetSnapshot != null) ...<Widget>[
                       const SizedBox(height: 14),
                       HomeWidgetPreviewCard(
-                        snapshot: widget.viewModel.widgetSnapshot,
-                        isLoggingMeal: widget.viewModel.isLoggingMeal,
-                        onTapFeed: () => widget.viewModel.markPetFed(),
+                        snapshot: vm.widgetSnapshot,
+                        isLoggingMeal: vm.isLoggingMeal,
+                        onTapFeed: () => vm.markPetFed(),
                       ),
                     ],
                     const SizedBox(height: 14),
-                    const SnoopTraitBadges(),
-                    const SizedBox(height: 18),
-                    PackHqSmartLinksSection(
-                      joinUri: WhofedsnoopDeepLink.buildJoinUri(joinCode),
-                      sitterUri: WhofedsnoopDeepLink.buildSitterPassUri(joinCode),
-                      copiedBannerMessage: _copiedLinkMessage,
-                      onCopyLink: _copyLink,
-                    ),
+                    if (isClassic)
+                      const SnoopTraitBadges()
+                    else if (household != null)
+                      Container(
+                        key: OnboardingSheet.petProfileSummaryKey,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: palette.comicCardDecoration(
+                          color: palette.subtleSurface,
+                          borderRadius: 16,
+                          borderWidth: 1.8,
+                          shadowOffset: 2,
+                        ),
+                        child: Text(
+                          (!isSitter && (household.careNotes?.trim().isNotEmpty ?? false))
+                              ? '${household.petAvatar.emoji} ${household.petName} • '
+                                  '${household.effectiveSubtitle}\n📝 ${household.careNotes!.trim()}'
+                              : '${household.petAvatar.emoji} ${household.petName} • '
+                                  '${household.effectiveSubtitle}',
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.inkPrimary,
+                          ),
+                        ),
+                      ),
+                    if (!isSitter) ...<Widget>[
+                      const SizedBox(height: 16),
+                      PackHqSitterPassCard(viewModel: vm),
+                      const SizedBox(height: 16),
+                      PackHqSmartLinksSection(
+                        joinUri: WhofedsnoopDeepLink.buildJoinUri(joinCode),
+                        copiedBannerMessage: _copiedLinkMessage,
+                        onCopyLink: _copyLink,
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    PackHqAccountCard(viewModel: vm, onSessionExited: _popOnce),
                   ],
                 ),
               ),

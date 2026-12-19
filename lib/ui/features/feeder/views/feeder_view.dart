@@ -9,6 +9,7 @@ import '../../../core/snoop_art.dart';
 import '../../../core/snoop_loading_scaffold.dart';
 import '../../onboarding/views/onboarding_sheet.dart';
 import '../../onboarding/views/scoop_holder_prompt_dialog.dart';
+import '../../onboarding/views/welcome_pack_screen.dart';
 import '../../settings/views/household_settings_sheet.dart';
 import '../../treats/views/treat_jar_card.dart';
 import '../view_models/feeder_view_model.dart';
@@ -16,6 +17,7 @@ import '../widgets/belly_log_history_section.dart';
 import '../widgets/claim_nfc_tag_dialog.dart';
 import '../widgets/feeder_banners.dart';
 import '../widgets/hero_status_and_feed_card.dart';
+import '../widgets/sitter_care_notes_banner.dart';
 
 export '../widgets/belly_log_history_section.dart';
 export '../widgets/feeder_banners.dart';
@@ -44,6 +46,8 @@ class FeederView extends StatefulWidget {
   static const Key historyFilterMealsKey = RecentHistorySection.filterMealsKey;
   static const Key historyFilterTreatsKey = RecentHistorySection.filterTreatsKey;
   static const Key loadMoreHistoryButtonKey = RecentHistorySection.loadMoreButtonKey;
+  static const Key demoModeBannerKey = ValueKey<String>('demo_mode_banner');
+  static const Key startRealPackButtonKey = ValueKey<String>('demo_mode_start_real_pack_button');
 
   @override
   State<FeederView> createState() => _FeederViewState();
@@ -165,6 +169,24 @@ class _FeederViewState extends State<FeederView> {
     }
   }
 
+  Future<void> _handleDeleteTreat(String treatId) async {
+    final vm = widget.viewModel;
+    if (vm.isSitterMode) {
+      TreatEvent? target;
+      for (final treat in vm.todayTreats) {
+        if (treat.id == treatId) {
+          target = treat;
+          break;
+        }
+      }
+      if (target == null || !vm.canDeleteEntry(target.givenByUid, target.givenAt)) {
+        _showActionSnackBar('Dog sitters can only delete their own treats within 10 minutes.');
+        return;
+      }
+    }
+    await vm.deleteTreat(treatId);
+  }
+
   Future<void> _handleUndoTap() async {
     HapticFeedback.mediumImpact();
     await widget.viewModel.undoLastAction();
@@ -187,6 +209,8 @@ class _FeederViewState extends State<FeederView> {
   Future<void> _maybeShowScoopHolderPrompt() async {
     if (!mounted ||
         _isScoopPromptOpen ||
+        widget.viewModel.isWelcomeMode ||
+        widget.viewModel.isSitterMode ||
         widget.viewModel.isLoading ||
         widget.viewModel.household == null ||
         !widget.viewModel.needsScoopHolderPrompt) {
@@ -233,6 +257,7 @@ class _FeederViewState extends State<FeederView> {
   }
 
   void _openHouseholdSettings(BuildContext context, Household household) {
+    if (!widget.viewModel.canEditSettings) return;
     showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -242,9 +267,36 @@ class _FeederViewState extends State<FeederView> {
         initialSchedule: widget.viewModel.schedule,
         initialDailyTreatLimit: widget.viewModel.dailyTreatLimit,
         todayLoggedWindowIds: widget.viewModel.todayLoggedWindowIds,
+        showPetProfileSection: true,
+        initialPetAvatar: household.petAvatar,
+        initialPetSubtitle: household.petSubtitle,
+        initialWeightLbs: household.weightLbs,
+        initialCareNotes: household.careNotes,
         onSave: (schedule, dailyTreatLimit) => widget.viewModel.updateHouseholdSettings(
           schedule: schedule,
           dailyTreatLimit: dailyTreatLimit,
+          rethrowOnError: true,
+        ),
+        onSaveWithProfile: ({
+          required schedule,
+          required dailyTreatLimit,
+          required petName,
+          required petAvatar,
+          petSubtitle,
+          weightLbs,
+          careNotes,
+        }) =>
+            widget.viewModel.updateHouseholdSettings(
+          schedule: schedule,
+          dailyTreatLimit: dailyTreatLimit,
+          petName: petName,
+          petAvatar: petAvatar,
+          petSubtitle: petSubtitle,
+          clearPetSubtitle: petSubtitle == null || petSubtitle.trim().isEmpty,
+          weightLbs: weightLbs,
+          clearWeightLbs: weightLbs == null,
+          careNotes: careNotes,
+          clearCareNotes: careNotes == null || careNotes.trim().isEmpty,
           rethrowOnError: true,
         ),
       ),
@@ -276,6 +328,9 @@ class _FeederViewState extends State<FeederView> {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, _) {
+        if (viewModel.isWelcomeMode && viewModel.household == null) {
+          return WelcomePackScreen(viewModel: viewModel);
+        }
         if (viewModel.isLoading) {
           return const SnoopLoadingScaffold();
         }
@@ -321,6 +376,10 @@ class _FeederViewState extends State<FeederView> {
           fedByName: currentFeeding?.fedByName,
           isExtraMeal: currentFeeding?.isExtraMeal ?? false,
           isChonkAlert: viewModel.isOverTreatLimit,
+          petAvatar: household.petAvatar,
+          isClassicSnoop: household.isClassicSnoopHousehold,
+          petName: household.petName,
+          weightLbs: household.weightLbs,
         );
 
         return Scaffold(
@@ -329,6 +388,10 @@ class _FeederViewState extends State<FeederView> {
             petName: household.petName,
             joinCode: household.joinCode,
             isFed: isFed,
+            petAvatar: household.petAvatar,
+            subtitle: household.effectiveSubtitle,
+            isSitterMode: viewModel.isSitterMode,
+            isDemoMode: viewModel.isDemoMode,
             packHqButtonKey: FeederView.openPackHqButtonKey,
             onOpenPackHq: () => _openPackHq(context),
           ),
@@ -338,6 +401,11 @@ class _FeederViewState extends State<FeederView> {
                 constraints: const BoxConstraints(maxWidth: 520),
                 child: Column(
                   children: <Widget>[
+                    if (viewModel.isDemoMode)
+                      _DemoModeBanner(
+                        compact: isCompactHeight,
+                        onStartRealPack: viewModel.exitDemoMode,
+                      ),
                     FeederPinnedBanners(
                       errorMessage: viewModel.errorMessage,
                       partnerBanner: viewModel.partnerNotificationBanner,
@@ -356,6 +424,15 @@ class _FeederViewState extends State<FeederView> {
                           vertical: isCompactHeight ? 4 : 12,
                         ),
                         children: <Widget>[
+                          if (viewModel.isSitterMode &&
+                              (household.careNotes?.trim().isNotEmpty ?? false)) ...<Widget>[
+                            SitterCareNotesBanner(
+                              petName: household.petName,
+                              careNotes: household.careNotes!,
+                              compact: isCompactHeight,
+                            ),
+                            SizedBox(height: sectionGap),
+                          ],
                           HeroStatusAndFeedCard(
                             household: household,
                             window: window,
@@ -368,6 +445,7 @@ class _FeederViewState extends State<FeederView> {
                             mood: mood,
                             quoteText: quoteText,
                             celebrationTick: _celebrationTick,
+                            canEditSettings: viewModel.canEditSettings,
                             onTapFeed: () => _handlePrimaryMealTap(),
                             onTapExtraMeal: () => _handlePrimaryMealTap(isExtraMeal: true),
                             onOpenSchedule: () => _openHouseholdSettings(context, household),
@@ -410,8 +488,10 @@ class _FeederViewState extends State<FeederView> {
                                 setState(() => _celebrationTick++);
                               }
                             },
-                            onDeleteTreat: viewModel.deleteTreat,
-                            onOpenSettings: () => _openHouseholdSettings(context, household),
+                            onDeleteTreat: _handleDeleteTreat,
+                            onOpenSettings: viewModel.canEditSettings
+                                ? () => _openHouseholdSettings(context, household)
+                                : null,
                           ),
                           SizedBox(height: isCompactHeight ? 10 : 16),
                           RecentHistorySection(
@@ -438,6 +518,68 @@ class _FeederViewState extends State<FeederView> {
           ),
         );
       },
+    );
+  }
+}
+
+class _DemoModeBanner extends StatelessWidget {
+  const _DemoModeBanner({required this.compact, required this.onStartRealPack});
+
+  final bool compact;
+  final VoidCallback onStartRealPack;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, compact ? 4 : 6, 16, 0),
+      child: Container(
+        key: FeederView.demoModeBannerKey,
+        padding: EdgeInsets.symmetric(horizontal: 12, vertical: compact ? 6 : 8),
+        decoration: palette.comicCardDecoration(
+          color: palette.hungrySurface,
+          borderColor: palette.collarGold,
+          borderRadius: 14,
+          borderWidth: 1.8,
+          shadowOffset: 2,
+        ),
+        child: Row(
+          children: <Widget>[
+            Icon(Icons.science_outlined, size: 16, color: palette.inkPrimary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Demo Mode — logs stay on this device',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: palette.inkPrimary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              key: FeederView.startRealPackButtonKey,
+              onPressed: onStartRealPack,
+              style: TextButton.styleFrom(
+                backgroundColor: palette.collarGold,
+                foregroundColor: palette.onCollarGold,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: const Size(64, 44),
+                tapTargetSize: MaterialTapTargetSize.padded,
+                side: BorderSide(color: palette.strongBorderColor, width: 1.5),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: Text(
+                'Start Real Pack',
+                style: AppTheme.displayStyle(fontSize: 11.5, color: palette.onCollarGold),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

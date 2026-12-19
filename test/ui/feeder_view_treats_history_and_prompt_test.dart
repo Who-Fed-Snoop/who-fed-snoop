@@ -4,13 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:who_fed_snoop/data/repositories/household_repository.dart';
+import 'package:who_fed_snoop/data/services/pack_session_store.dart';
 import 'package:who_fed_snoop/data/services/scoop_holder_store.dart';
 import 'package:who_fed_snoop/data/services/widget_sync_service.dart';
+import 'package:who_fed_snoop/domain/models/pet_avatar.dart';
 import 'package:who_fed_snoop/domain/models/treat_event.dart';
 import 'package:who_fed_snoop/main.dart';
 import 'package:who_fed_snoop/ui/features/feeder/view_models/feeder_view_model.dart';
 import 'package:who_fed_snoop/ui/features/feeder/views/feeder_view.dart';
+import 'package:who_fed_snoop/ui/features/feeder/widgets/sitter_care_notes_banner.dart';
 import 'package:who_fed_snoop/ui/features/onboarding/views/scoop_holder_prompt_dialog.dart';
+import 'package:who_fed_snoop/ui/features/onboarding/views/welcome_pack_screen.dart';
+import 'package:who_fed_snoop/ui/features/settings/views/household_settings_sheet.dart';
 import 'package:who_fed_snoop/ui/features/treats/views/treat_jar_card.dart';
 
 import '../helpers/controllable_household_repository.dart';
@@ -453,6 +458,123 @@ void main() {
       await tester.tap(find.byKey(FeederView.retryHouseholdButtonKey));
       await tester.pumpAndSettle();
       expect(find.text('Snoop needs Breakfast'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'FeederView switches Welcome -> Demo Mode banner -> Welcome, shows sitter care notes + guards treat deletes, and saves/clears profile fields',
+    (WidgetTester tester) async {
+      final fixedNow = DateTime(2026, 11, 8, 9, 30);
+      final repo = InMemoryHouseholdRepository(initialClock: fixedNow);
+      addTearDown(repo.dispose);
+
+      final vm = FeederViewModel(
+        repository: repo,
+        widgetSyncService: WidgetSyncService(),
+        packSessionStore: InMemoryPackSessionStore(),
+        startOnWelcome: true,
+        initialHouseholdId: '',
+        initialMemberUid: 'uid_owner',
+        initialMemberName: 'Jordan',
+        clock: () => fixedNow,
+      );
+      addTearDown(vm.dispose);
+
+      // 1. WelcomePackScreen renders when isWelcomeMode && household == null
+      await tester.pumpWidget(WhoFedSnoopApp(viewModel: vm));
+      await tester.pumpAndSettle();
+      expect(find.byKey(WelcomePackScreen.screenKey), findsOneWidget);
+
+      // 2. Demo Mode banner renders and exits cleanly back to WelcomePackScreen
+      await tester.ensureVisible(find.byKey(WelcomePackScreen.tryDemoButtonKey));
+      await tester.tap(find.byKey(WelcomePackScreen.tryDemoButtonKey));
+      await tester.pumpAndSettle();
+      vm.cancelWindowTransitionTimer();
+      expect(find.byKey(FeederView.demoModeBannerKey), findsOneWidget);
+      expect(find.text('Demo Mode — logs stay on this device'), findsOneWidget);
+      expect(find.textContaining('• Demo'), findsOneWidget);
+
+      await tester.tap(find.byKey(FeederView.startRealPackButtonKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(WelcomePackScreen.screenKey), findsOneWidget);
+
+      // 3. Create a pack with care notes, clear optional fields via HouseholdSettingsSheet
+      final pack = await repo.createHousehold(
+        memberUid: 'uid_owner',
+        memberName: 'Jordan',
+        petName: 'Mochi',
+        petAvatar: PetAvatar.cat,
+        petSubtitle: 'Calico Chaos',
+        weightLbs: 11,
+        careNotes: 'Warm water in wet food.',
+      );
+      final ownerTreat = await repo.logTreat(
+        householdId: pack.id,
+        givenByUid: 'uid_owner',
+        givenByName: 'Jordan',
+        preset: TreatPreset.trainingTreat,
+        now: fixedNow,
+      );
+      final pass = await repo.createOrRotateSitterPass(
+        householdId: pack.id,
+        requestingUid: 'uid_owner',
+        expiresIn: const Duration(days: 2),
+      );
+      await vm.switchHouseholdById(pack.id);
+      await tester.pumpAndSettle();
+      vm.cancelWindowTransitionTimer();
+
+      // Non-Snoop Cat pack renders decoupled quotes (never classic Snoop '90 lb'/'doodle' copy)
+      expect(find.textContaining('90 lb'), findsNothing);
+      expect(find.textContaining('89.9 lb'), findsNothing);
+      expect(find.textContaining('doodle'), findsNothing);
+
+      await tester.tap(find.byKey(FeederView.openScheduleButtonKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(HouseholdSettingsSheet.petProfileCardKey), findsOneWidget);
+      await tester.enterText(find.byKey(HouseholdSettingsSheet.petSubtitleFieldKey), '');
+      await tester.enterText(find.byKey(HouseholdSettingsSheet.weightLbsFieldKey), '');
+      final saveBtn = find.byKey(HouseholdSettingsSheet.saveButtonKey);
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+      vm.cancelWindowTransitionTimer();
+      expect(vm.household?.petSubtitle, isNull);
+      expect(vm.household?.weightLbs, isNull);
+
+      // 4. Sitter mode shows VIP SITTER + SitterCareNotesBanner, hides schedule, guards treat delete
+      final sitterVm = FeederViewModel(
+        repository: repo,
+        widgetSyncService: WidgetSyncService(),
+        packSessionStore: InMemoryPackSessionStore(),
+        startOnWelcome: true,
+        initialHouseholdId: '',
+        initialMemberUid: 'uid_sitter',
+        initialMemberName: 'Alex',
+        clock: () => fixedNow,
+      );
+      addTearDown(sitterVm.dispose);
+      await sitterVm.joinAsSitter(sitterToken: pass.token, sitterName: 'Alex');
+      await tester.pumpWidget(
+        WhoFedSnoopApp(key: const ValueKey<String>('sitter_host'), viewModel: sitterVm),
+      );
+      await tester.pumpAndSettle();
+      sitterVm.cancelWindowTransitionTimer();
+
+      expect(find.text('VIP SITTER'), findsOneWidget);
+      expect(find.byKey(SitterCareNotesBanner.bannerKey), findsOneWidget);
+      expect(find.textContaining('Warm water in wet food.'), findsOneWidget);
+      expect(find.byKey(FeederView.openScheduleButtonKey), findsNothing);
+
+      final drawerToggle = find.byKey(TreatJarCard.drawerToggleKey);
+      await bringIntoView(tester, drawerToggle);
+      await tester.tap(drawerToggle);
+      await tester.pumpAndSettle();
+      final deleteOwnerTreatBtn = find.byKey(TreatJarCard.deleteTreatButtonKey(ownerTreat.id));
+      await bringIntoView(tester, deleteOwnerTreatBtn);
+      await tester.tap(deleteOwnerTreatBtn);
+      await tester.pumpAndSettle();
+      expect(sitterVm.todayTreats.any((t) => t.id == ownerTreat.id), isTrue);
     },
   );
 }

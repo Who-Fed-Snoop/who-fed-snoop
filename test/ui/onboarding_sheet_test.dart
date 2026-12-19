@@ -97,6 +97,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(HouseholdSettingsSheet.sheetKey), findsOneWidget);
+      expect(find.byKey(HouseholdSettingsSheet.petProfileCardKey), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // Add Lunch preset window and increase daily treat limit from 4 -> 6

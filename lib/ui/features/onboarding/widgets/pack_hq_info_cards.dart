@@ -148,7 +148,10 @@ class ScheduleAndTreatGoalCard extends StatelessWidget {
                   ),
                   minimumSize: const Size(56, 44),
                   tapTargetSize: MaterialTapTargetSize.padded,
-                  side: BorderSide(color: palette.strongBorderColor, width: 1.8),
+                  side: BorderSide(
+                    color: palette.strongBorderColor,
+                    width: 1.8,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -169,20 +172,26 @@ class ScheduleAndTreatGoalCard extends StatelessWidget {
   }
 }
 
-/// Section rendering the Partner Invite and Dog Sitter Smart Links.
+/// Section rendering the Partner Invite Smart Link (revocable sitter passes live in
+/// `PackHqSitterPassCard`).
 class PackHqSmartLinksSection extends StatelessWidget {
   const PackHqSmartLinksSection({
     super.key,
     required this.joinUri,
-    required this.sitterUri,
+    this.sitterUri,
     this.copiedBannerMessage,
     required this.onCopyLink,
   });
 
-  static const Key copiedBannerKey = ValueKey<String>('smart_link_copied_banner');
+  static const Key copiedBannerKey = ValueKey<String>(
+    'smart_link_copied_banner',
+  );
 
   final Uri joinUri;
-  final Uri sitterUri;
+
+  /// Deprecated optional parameter retained for backwards compatibility.
+  /// Static `/s/{joinCode}` links are no longer rendered here.
+  final Uri? sitterUri;
   final String? copiedBannerMessage;
   final void Function(String label, Uri uri) onCopyLink;
 
@@ -265,16 +274,6 @@ class PackHqSmartLinksSection extends StatelessWidget {
           title: 'Partner Invite Link',
           subtitle: joinUri.toString(),
           onTap: () => onCopyLink('Partner Invite Link', joinUri),
-        ),
-        const SizedBox(height: 10),
-        SmartPassCard(
-          icon: Icons.badge_outlined,
-          badgeLabel: 'VIP SITTER',
-          badgeColor: palette.skyAccent.withValues(alpha: palette.isDark ? 0.25 : 0.2),
-          accentColor: palette.inkPrimary,
-          title: 'Dog Sitter Web Pass',
-          subtitle: sitterUri.toString(),
-          onTap: () => onCopyLink('Dog Sitter Web Pass', sitterUri),
         ),
       ],
     );
@@ -381,15 +380,13 @@ class SmartPassCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: palette.collarGold.withValues(alpha: palette.isDark ? 0.25 : 0.35),
+              color: palette.collarGold.withValues(
+                alpha: palette.isDark ? 0.25 : 0.35,
+              ),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: palette.borderColor, width: 1.5),
             ),
-            child: Icon(
-              Icons.copy,
-              size: 16,
-              color: palette.inkPrimary,
-            ),
+            child: Icon(Icons.copy, size: 16, color: palette.inkPrimary),
           ),
         ],
       ),

@@ -220,7 +220,8 @@ void main() {
       expect(find.byType(HomeWidgetPreviewCard), findsOneWidget);
       expect(find.byKey(OnboardingSheet.nfcWriterCardKey), findsOneWidget);
       expect(find.text('Partner Invite Link'), findsOneWidget);
-      expect(find.text('Dog Sitter Web Pass'), findsOneWidget);
+      expect(find.byKey(PackHqSitterPassCard.cardKey), findsOneWidget);
+      expect(find.text('Dog Sitter Web Pass'), findsNothing);
       expect(tester.takeException(), isNull);
 
       // Advance 10 seconds to clear the Undo countdown timer before teardown

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../data/repositories/household_repository.dart';
 import '../../../../data/repositories/household_state_policy.dart';
+import '../../../../domain/models/household.dart';
 import '../../../core/app_theme.dart';
 import '../../../core/snoop_art.dart';
 import '../../../core/snoop_mascot.dart';
@@ -90,12 +91,90 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
     await _selectScoopHolder(uid: uid, name: trimmed);
   }
 
+  Widget _buildQuickMemberButtons(
+    BuildContext context, {
+    required Household? household,
+    required bool isCompactHeight,
+  }) {
+    final palette = context.snoopPalette;
+    final isClassic = household?.isClassicSnoopHousehold ?? false;
+    if (isClassic) {
+      return Row(
+        children: <Widget>[
+          Expanded(
+            child: _QuickMemberButton(
+              key: ScoopHolderPromptDialog.keniButtonKey,
+              label: '🥣 Keni',
+              backgroundColor: palette.collarGold,
+              foregroundColor: palette.onCollarGold,
+              isCompactHeight: isCompactHeight,
+              onPressed: _isSaving
+                  ? null
+                  : () => _selectScoopHolder(
+                        uid: InMemoryHouseholdRepository.keniUid,
+                        name: 'Keni',
+                      ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _QuickMemberButton(
+              key: ScoopHolderPromptDialog.ashleyButtonKey,
+              label: '🐾 Ashley',
+              backgroundColor: palette.fedPrimary,
+              foregroundColor: palette.onFedPrimary,
+              isCompactHeight: isCompactHeight,
+              onPressed: _isSaving
+                  ? null
+                  : () => _selectScoopHolder(
+                        uid: InMemoryHouseholdRepository.ashleyUid,
+                        name: 'Ashley',
+                      ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final members = household?.members.values.toList(growable: false) ?? const <HouseholdMember>[];
+    if (members.isEmpty) return const SizedBox.shrink();
+    members.sort(
+      (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+    );
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: members
+          .asMap()
+          .entries
+          .map(
+            (entry) => _QuickMemberButton(
+              key: ValueKey<String>(
+                'scoop_holder_prompt_member_${entry.value.uid}',
+              ),
+              label: entry.value.name,
+              backgroundColor: entry.key.isEven ? palette.collarGold : palette.fedPrimary,
+              foregroundColor: entry.key.isEven ? palette.onCollarGold : palette.onFedPrimary,
+              isCompactHeight: isCompactHeight,
+              onPressed: _isSaving
+                  ? null
+                  : () => _selectScoopHolder(
+                        uid: entry.value.uid,
+                        name: entry.value.name,
+                      ),
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.snoopPalette;
     final screenSize = MediaQuery.sizeOf(context);
     final isCompactHeight = screenSize.height < 680;
-    final petName = widget.viewModel.household?.petName ?? 'Snoop';
+    final household = widget.viewModel.household;
+    final petName = household?.petName ?? 'Snoop';
 
     return PopScope(
       canPop: _didBind,
@@ -157,86 +236,10 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
                     ),
                   ),
                   SizedBox(height: isCompactHeight ? 12 : 16),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: FilledButton(
-                          key: ScoopHolderPromptDialog.keniButtonKey,
-                          onPressed: _isSaving
-                              ? null
-                              : () => _selectScoopHolder(
-                                    uid: InMemoryHouseholdRepository.keniUid,
-                                    name: 'Keni',
-                                  ),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: palette.collarGold,
-                            foregroundColor: palette.onCollarGold,
-                            tapTargetSize: MaterialTapTargetSize.padded,
-                            minimumSize: const Size(48, 44),
-                            padding: EdgeInsets.symmetric(
-                              vertical: isCompactHeight ? 12 : 15,
-                              horizontal: 8,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              side: BorderSide(
-                                color: palette.strongBorderColor,
-                                width: 2.2,
-                              ),
-                            ),
-                          ),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              '🥣 Keni',
-                              style: AppTheme.displayStyle(
-                                fontSize: 16,
-                                color: palette.onCollarGold,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton(
-                          key: ScoopHolderPromptDialog.ashleyButtonKey,
-                          onPressed: _isSaving
-                              ? null
-                              : () => _selectScoopHolder(
-                                    uid: InMemoryHouseholdRepository.ashleyUid,
-                                    name: 'Ashley',
-                                  ),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: palette.fedPrimary,
-                            foregroundColor: palette.onFedPrimary,
-                            tapTargetSize: MaterialTapTargetSize.padded,
-                            minimumSize: const Size(48, 44),
-                            padding: EdgeInsets.symmetric(
-                              vertical: isCompactHeight ? 12 : 15,
-                              horizontal: 8,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              side: BorderSide(
-                                color: palette.strongBorderColor,
-                                width: 2.2,
-                              ),
-                            ),
-                          ),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              '🐾 Ashley',
-                              style: AppTheme.displayStyle(
-                                fontSize: 16,
-                                color: palette.onFedPrimary,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                  _buildQuickMemberButtons(
+                    context,
+                    household: household,
+                    isCompactHeight: isCompactHeight,
                   ),
                   SizedBox(height: isCompactHeight ? 10 : 14),
                   Text(
@@ -331,6 +334,52 @@ class _ScoopHolderPromptDialogState extends State<ScoopHolderPromptDialog> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickMemberButton extends StatelessWidget {
+  const _QuickMemberButton({
+    super.key,
+    required this.label,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    required this.isCompactHeight,
+    required this.onPressed,
+  });
+
+  final String label;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final bool isCompactHeight;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.snoopPalette;
+    return FilledButton(
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        backgroundColor: backgroundColor,
+        foregroundColor: foregroundColor,
+        tapTargetSize: MaterialTapTargetSize.padded,
+        minimumSize: const Size(64, 44),
+        padding: EdgeInsets.symmetric(
+          vertical: isCompactHeight ? 12 : 15,
+          horizontal: 12,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: palette.strongBorderColor, width: 2.2),
+        ),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          label,
+          style: AppTheme.displayStyle(fontSize: 16, color: foregroundColor),
         ),
       ),
     );
