@@ -103,10 +103,13 @@ The remaining open gaps across the codebase are tracked below:
 | **Zero haptics, press physics, celebrations, rotating quotes, or branded loader** | [`feeder_view.dart`](../lib/ui/features/feeder/views/feeder_view.dart), [`hero_status_and_feed_card.dart`](../lib/ui/features/feeder/widgets/hero_status_and_feed_card.dart) | Buttons lack tactile 3D press-down physics and `HapticFeedback`, logs have no finite celebration pop, Snoop only rotates two static quotes, and initial loading shows a bare `CircularProgressIndicator` (`Dogfood Sprint 0`). |
 | **Main-screen clutter (`SnoopTraitBadges` / `SNOOP-CAM`) & full-width Web stretch** | [`feeder_view.dart`](../lib/ui/features/feeder/views/feeder_view.dart), [`onboarding_sheet.dart`](../lib/ui/features/onboarding/views/onboarding_sheet.dart) | Decorative `SnoopTraitBadges` pushes the Hero CTA down on small phones, `SNOOP-CAM` occupies the main feed even with real widgets, and Web stretches full-width on wide monitors. Move secondary cards to Pack HQ, add a compact meal-dots strip inside the Hero Card, and center Desktop/Web in a `~520px` column (`Dogfood Sprint 0`). |
 
-### 3.6 Quality Gates & Monetization Wiring
+### 3.6 Quality Gates, Release Channels & Monetization Wiring
 | Gap | Codebase Location | Impact & Detail |
 | :--- | :--- | :--- |
-| **Inactive GitHub Actions workflow & 0 backend tests** | [`scripts/github-ci-workflow.yml`](../scripts/github-ci-workflow.yml), `test/` | CI YAML sits in `scripts/` instead of `.github/workflows/ci.yml`, so GitHub Actions does not execute it. Zero Firebase Emulator tests exist for `firestore.rules`, `FirestoreHouseholdRepository`, or `functions/` *(pulled up to `Dogfood Sprint 1`)*. |
+| **Inactive GitHub Actions workflow & 0 backend tests** | [`scripts/github-ci-workflow.yml`](../scripts/github-ci-workflow.yml), `test/` | CI YAML sits in `scripts/` instead of `.github/workflows/ci.yml`, so GitHub Actions does not execute it. Zero Firebase Emulator tests exist for `firestore.rules`, `FirestoreHouseholdRepository`, or `functions/` *(pulled up to `Dogfood Sprint 1`, now active)*. |
+| **Missing store release tracks & 14-day Play Closed Testing gate** | [`DEVELOPMENT_LOOP.md`](./DEVELOPMENT_LOOP.md), Play Console / App Store Connect | Currently relies on sideloaded GitHub Release APKs with no Play Internal/Closed/Production (staged rollout), TestFlight Internal/External/App Store (7-day Phased Release), or Firebase Hosting Preview Channel flow; Personal Play accounts require ≥12 testers opted in for 14 consecutive days on Closed Testing before Production unlocks (`Phase 0` → `Phase 2` → `Phase 3`). |
+| **Permanent App ID mismatch & missing Play App Signing SHA-256** | [`android/app/build.gradle.kts`](../android/app/build.gradle.kts), [`web/.well-known/assetlinks.json`](../web/.well-known/assetlinks.json) | Android uses `com.whofedsnoop.who_fed_snoop` (underscores are forbidden on iOS, where Phase 2 proposes `com.whofedsnoop.app`), and `assetlinks.json` only trusts the local upload keystore SHA-256—without standardizing both platforms on `com.whofedsnoop.app` and adding Google's **Play App Signing** certificate SHA-256 to `assetlinks.json`, Firebase Auth, and App Check, App Links, NFC `/t/` stickers, and Google Sign-In silently break on Play builds (`Phase 0`). |
+| **No local release automation, symbolication, or rollout version guard** | [`pubspec.yaml`](../pubspec.yaml), [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Missing Bundler-managed Fastlane (`supply` + `pilot`) for local-first uploads, monotonic AAB `X.Y.Z+N` versioning, automated Crashlytics R8 `mapping.txt` & iOS dSYM symbol uploads, N-1 backwards-compatible backend rules on the single `who-fed-snoop` Firebase project, and `$0` Firebase Remote Config `min_supported_build` / maintenance banner gating (`Phase 0` → `Phase 3`). |
 | **`isPro` & monetization unwired** | [`household.dart`](../lib/domain/models/household.dart), [`firestore.rules`](../firestore.rules) | `isPro` exists on `Household` and is write-protected in `firestore.rules`, while Tip Jar, `$3.99` Lifetime Pro IAP, and Snoop Tap Tag checkout are deferred until post-launch `Phase 4`. *(Note: [`DESIGN_DIRECTION_AND_DECISIONS.md`](./DESIGN_DIRECTION_AND_DECISIONS.md) is synced to `v0.5.1+6` + `Sprint 0`.)* |
 
 ---
@@ -119,9 +122,9 @@ flowchart LR
     DS1["Dogfood Sprint 1: Live Android FCM Push, Undo, Offline Sync & CI/Emulator Tests"]
     DS2["Dogfood Sprint 2: Release Signing, App Links & Unified /t/tagToken NFC + In-App Writer"]
     DS3["Dogfood Sprint 3: Local-First Smart Missed-Meal Reminders"]
-    P0["Phase 0: Multi-Tenancy, Security Lockdown, Sitter Passes, Account Backup & Pet Archetypes"]
-    P2["Phase 2: Native iOS Parity (WidgetKit, CoreNFC, AASA) & Web Push"]
-    P3["Phase 3: Timezones, App Check, Polish & Free v1.0 Public Launch"]
+    P0["Phase 0: Multi-Tenancy, Security Lockdown, Play Internal + Closed Beta (12x14d) & Pet Archetypes"]
+    P2["Phase 2: Native iOS Parity (WidgetKit, CoreNFC, AASA), TestFlight & Web Push"]
+    P3["Phase 3: Timezones, App Check, Remote Config Gate & Simultaneous Staged v1.0 Launch"]
     P4["Phase 4 (v1.1+): Lifetime Pro ($3.99), Tip Jar, Tap Tag, Multi-Pet/Meds, Watch/Voice & FB-004"]
 
     DS0 --> DS1 --> DS2 --> DS3 --> P0 --> P2 --> P3 --> P4
@@ -224,6 +227,16 @@ flowchart LR
 
 > *Note on Original Phase 1 Redistribution:* Every item from the original Phase 1 plan is now slotted cleanly by execution dependency: **Android FCM Push, Undo Retraction, Background Widget Refresh & Offline Pantry Sync** moved up into **Dogfood Sprint 1**; **Optional Google/Apple Account Linking & Account Deletion** moved into **Phase 0**; and **Web Push (PWA)** moves into **Phase 2** alongside native iOS/APNs.
 
+#### Release Channel & Delivery Architecture (Track 2 Standard)
+- **Store Accounts:** Personal **Google Play Individual** (\$25 one-time; mandatory ≥12 testers × 14 consecutive days Closed Testing gate) + Personal **Apple Developer Program** (\$99/yr).
+- **Canonical App ID:** Standardize both platforms on **`com.whofedsnoop.app`** before creating store listings (Android updates `applicationId` only while keeping internal Kotlin `namespace = "com.whofedsnoop.who_fed_snoop"`; iOS uses `CFBundleIdentifier = com.whofedsnoop.app`).
+- **Channel Ladder:**
+  - **Android:** `Play Internal` (Keni & Ashley dogfood; retires sideloaded GitHub Release APKs) → `Play Closed Testing` (≥12 testers × 14 consecutive days) → `Play Production` (`10% → 50% → 100%` staged rollout).
+  - **iOS:** `TestFlight Internal` (team, instant / no review) → `TestFlight External` (Beta App Review + invite/public link) → `App Store Production` (`7-day Phased Release`).
+  - **Web:** `Firebase Hosting Preview Channels` (`firebase hosting:channel:deploy`) → `whofedsnoop.com` Production.
+- **Environment & Safety Rails:** Single `prod` Firebase project (`who-fed-snoop`) for v1.0 + Local Emulator Suite & CI + Hosting Preview Channels + strict **N-1 backwards-compatible** `firestore.rules` & Functions deploys + `$0` **Firebase Remote Config** (`min_supported_build` + optional maintenance banner).
+- **Local-First Release Tooling, Versioning & Key Backup:** Local Mac **Fastlane** (`android/fastlane` via `supply` + `ios/fastlane` via `pilot`, managed with Bundler; Xcode automatic signing across iOS app + extensions) + `firebase` CLI, driven by monotonic `version: X.Y.Z+N` in [`pubspec.yaml`](../pubspec.yaml) (switching Android to `.aab` eliminates split-APK `1000 * ABI` `versionCode` inflation). **Zero signing secrets in GitHub** — [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs tests + unsigned build checks only. Promotion beyond Internal (`Closed`/`External`/`Production`) stays a manual click in Play Console / App Store Connect. Keep encrypted offline backups (password manager) of Android upload keystore, `android/key.properties`, Play Service Account JSON, Apple App Store Connect API Key (`.p8`), and APNs `.p8` key.
+
 #### Phase 0 — Multi-Tenant Isolation, Security Lockdown, Sitter Passes & Account Backup
 **Goal:** Make the app safe for arbitrary strangers to open without polluting `household_snoop_01` or exposing user data, preserve Keni & Ashley's live household untouched, and give users day-one account backup and deletion controls.
 
@@ -249,10 +262,18 @@ flowchart LR
 5. **Optional Account Linking ("Back Up My Pack") & Account Deletion *(Pulled Up from `Phase 1`)*:**
    - Keep zero-friction Anonymous Auth on Day 1, and add optional **"Back Up My Pack"** (`Sign in with Google` live immediately on Android & Web; `Sign in with Apple` capability wired when `ios/` target lands in `Phase 2`) in Pack HQ using `linkWithCredential` so reinstalling or switching phones restores all households.
    - Add **"Leave Pack / Delete My Account & Data"** flow required for Apple App Store (Guideline 5.1.1(v)) and Google Play approval.
+6. **Android Release Channel Foundation (`com.whofedsnoop.app`, Play Internal & Start 14-Day Closed Testing):**
+   - Open Personal Google Play Console (\$25, complete identity verification), change Android `applicationId` in [`android/app/build.gradle.kts`](../android/app/build.gradle.kts) to `com.whofedsnoop.app` (keeping internal Kotlin `namespace`), register `com.whofedsnoop.app` in Firebase (`google-services.json`), and update [`web/.well-known/assetlinks.json`](../web/.well-known/assetlinks.json).
+   - Upload the first signed `.aab` (`flutter build appbundle --release`, monotonic [`pubspec.yaml`](../pubspec.yaml) `X.Y.Z+N`) once via Play Console web UI to create the app record and enroll in **Google Play App Signing**.
+   - Copy Google's **Play App Signing certificate SHA-256** into [`web/.well-known/assetlinks.json`](../web/.well-known/assetlinks.json) (retiring local upload-only SHA-256 once sideloads end) and Firebase Console (`com.whofedsnoop.app` SHA-256 fingerprints for Google Sign-In & App Links).
+   - Set up Bundler-managed `android/fastlane` (`supply` + local gitignored Play Service Account JSON) and migrate Keni & Ashley off sideloaded GitHub Release APKs onto **Play Internal Testing** (one-time reinstall onto Play App Signing).
+   - Adopt **Firebase Hosting Preview Channels** (`firebase hosting:channel:deploy`) for pre-deploy web verification.
+   - Immediately after Phase 0 multi-tenancy, rules lockdown, and Account Deletion ship, recruit ≥12 Android testers (friends/family) and promote the verified Internal build to **Google Play Closed Testing** so the mandatory **14-consecutive-day** clock runs in parallel with Phase 2 (0 days added to critical path).
 
 **Phase 0 Exit Criteria:**
 - Emulator rule tests prove anonymous `list` and non-member `get`/`update` on `/households` return `PERMISSION_DENIED`.
 - Cold-launching `whofedsnoop.com` or using *"Try Snoop Demo Mode"* mints `0` Firebase Auth UIDs; cold-restarting preserves `activeHouseholdId` and Scoop Holder; Google account linking & deletion work end-to-end.
+- Keni & Ashley running `com.whofedsnoop.app` from **Play Internal** with verified Play App Signing App Links/NFC, `android/fastlane` uploading cleanly, Web preview channel verified, and ≥12 testers opted into **Play Closed Testing**.
 
 ---
 
@@ -260,7 +281,8 @@ flowchart LR
 **Goal:** Deliver full Android + iPhone + Web parity for mixed-platform households before opening the app publicly on Google Play and the Apple App Store.
 
 1. **Generate & Configure `ios/` Native Target:**
-   - Run `flutter create --platforms=ios .`, configure bundle ID (`com.whofedsnoop.app`), `GoogleService-Info.plist`, `firebase_options.dart`, APNs key, Associated Domains (`applinks:whofedsnoop.com`), App Groups (`group.com.whofedsnoop.shared`), CoreNFC entitlements, and Sign in with Apple (`Phase 0` backup linking).
+   - **Prerequisite:** Enroll in the **Personal Apple Developer Program (\$99/yr)** before starting Phase 2 (required for APNs, Sign in with Apple, WidgetKit, App Groups, CoreNFC, Associated Domains, and TestFlight).
+   - Run `flutter create --platforms=ios .`, configure `CFBundleIdentifier = com.whofedsnoop.app` (matching Android), `GoogleService-Info.plist`, `firebase_options.dart`, APNs key, Associated Domains (`applinks:whofedsnoop.com`), App Groups (`group.com.whofedsnoop.shared`), CoreNFC entitlements, and Sign in with Apple (`Phase 0` backup linking).
 2. **iOS SwiftUI WidgetKit (Home + Lock Screen + Interactive Button) & Reminder Action:**
    - Build `WhoFedSnoopWidget` in SwiftUI matching `Dogfood Sprint 0`'s Light Cream + Warm Charcoal Dark comic palette and die-cut sticker art style across `systemSmall`, `systemMedium`, and Lock Screen `accessoryRectangular` families.
    - Use iOS 17+ `Button(intent: LogMealIntent())` so iPhone users can log meals in 1 tap directly from their Home Screen or StandBy display.
@@ -270,9 +292,14 @@ flowchart LR
    - Wire CoreNFC background tag reading, in-app blank sticker writing (`nfc_manager`), and unclaimed `/t/{tagToken}` sticker claiming on iOS.
 4. **Web Push Notifications (`firebase-messaging-sw.js`):**
    - Add `firebase-messaging-sw.js` and VAPID key configuration for Web Push (supporting desktop/Android Chrome and iOS 16.4+ installed PWAs).
+5. **iOS TestFlight Channels (`ios/fastlane`) & Parallel Android Production Approval:**
+   - Set up Bundler-managed `ios/fastlane` (`pilot` + local gitignored App Store Connect API Key `.p8` + Xcode automatic signing across main app, WidgetKit, and Notification Service Extension; store `.p8` and APNs keys in encrypted password manager).
+   - Ship builds to **TestFlight Internal** (no Beta App Review; team dogfood), then promote to **TestFlight External** (1-time Beta App Review per version + invite/public link for iPhone beta testers).
+   - Once Android's 14-consecutive-day Closed Testing gate clears (running in parallel with Phase 2), submit Google Play Production access review so Play Production approval is ready before Phase 3 finishes.
 
 **Phase 2 Exit Criteria:**
 - Mixed Android + iPhone couples receive `<2s` push alerts, Undo retractions, interactive Home Screen Widgets, Universal/App Links, and physical `/t/{tagToken}` NFC tap-to-feed on both platforms.
+- `ios/fastlane` delivering **TestFlight Internal & External** builds cleanly and **Google Play Production access approved** after clearing the 14-day Closed Testing gate.
 
 ---
 
@@ -282,22 +309,25 @@ flowchart LR
 1. **Household-Anchored IANA Timezone (`timezone` package):**
    - Store `timezone` (e.g., `'America/Los_Angeles'`) on `Household` at creation time (editable in [`household_settings_sheet.dart`](../lib/ui/features/settings/views/household_settings_sheet.dart)).
    - Compute `ActiveMealWindow.forTime` and `logicalDateFor` in the household's timezone rather than device-local time so traveling partners never drift out of sync.
-2. **Release CI Jobs:**
-   - Add Android release AAB and iOS release IPA/archive validation jobs to `.github/workflows/ci.yml`.
-3. **Observability, Blaze Cost Armor & Viral Web Bandwidth Shield:**
-   - Enable **Firebase App Check** (Play Integrity, App Attest, reCAPTCHA Enterprise) across Firestore and Functions.
+2. **Unsigned Release CI Jobs & Crashlytics Symbolication:**
+   - Add **unsigned** Android release AAB (`flutter build appbundle --release` without signing secrets) and unsigned iOS release build validation (`flutter build ios --release --no-codesign`) to [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — maintaining **zero signing secrets in GitHub** while local Fastlane handles signed uploads.
+   - Automate **Crashlytics symbolication** (Android R8 `mapping.txt` + native debug symbols and iOS dSYMs uploaded via Gradle/Xcode/Fastlane) so production crash stacks stay readable.
+3. **Observability, Rollout Safety Rails, Blaze Cost Armor & Viral Web Bandwidth Shield:**
+   - Enable **Firebase App Check** wired to the **Play App Signing** certificate (Play Integrity) alongside Apple App Attest and reCAPTCHA Enterprise across Firestore and Functions.
+   - Add lightweight **`$0` Firebase Remote Config** (`min_supported_build`, `recommended_build`, optional `maintenance_banner`) alongside strict **N-1 backwards-compatible** `firestore.rules` & Cloud Functions deploy discipline (expand-and-contract) to protect older installs during single-project phased rollouts.
    - Wire GCP billing alerts (`$1 / $5 / $10`) to a Pub/Sub billing kill-switch handler to guard against runaway trigger loops.
    - *(Optional Zero-Code Hybrid)* Front `whofedsnoop.com` static assets (`build/web`) with **Cloudflare CDN or Cloudflare Pages** for **\$0 unlimited static bandwidth** during viral social spikes while keeping Firebase Auth, Firestore, Functions, and FCM for dynamic state.
    - Add `firebase_crashlytics` (fatal + async errors) and privacy-light `firebase_analytics` funnel events (`household_created`, `partner_joined`, `meal_logged`, `nfc_tapped`).
-4. **Store Assets, Legal Compliance, Accessibility & Submission:**
-   - Configure R8 rules in `android/app/build.gradle.kts` alongside Sprint 2's upload keystore.
+4. **Store Assets, Legal Compliance, App Review Kit & Simultaneous Staged `v1.0` Launch:**
+   - Configure R8 keep rules in [`android/app/build.gradle.kts`](../android/app/build.gradle.kts) (preserving Firestore/Widget/FCM/NFC Kotlin classes) alongside Sprint 2's upload keystore, and verify Android 16 KB page-size + latest `targetSdk` requirements.
    - Create OpenGraph social share cards, brand metadata in [`web/index.html`](../web/index.html) and [`web/manifest.json`](../web/manifest.json), and App Store / Google Play store screenshots (building on `Sprint 0`'s Snoop App Icon & Splash Screen).
    - Publish lightweight `/privacy` and `/terms` pages on `whofedsnoop.com` and complete Apple Privacy Nutrition Labels & Google Play Data Safety forms.
+   - Prepare an **App Review Submission Kit** (Play & App Store reviewer notes covering Demo Mode + reviewer test pack/join code, clarifying NFC stickers are optional so reviewers without physical tags can test end-to-end, documenting in-app Account & Data Deletion, and justifying notification/widget permissions).
    - Run final Light + Warm Charcoal Dark WCAG contrast & `Semantics` screen-reader pass across custom comic widgets, stickers, and interactive pills.
-   - Ship **v1.0** completely free on Google Play, Apple App Store, and `whofedsnoop.com`.
+   - Verify web build via **Firebase Hosting Preview Channel**, then execute **simultaneous free `v1.0` Public Launch**: **Google Play Production** (`10% → 50% → 100%` staged rollout), **Apple App Store Production** (`7-day Phased Release`), and **`whofedsnoop.com` Production**.
 
 **Phase 3 Exit Criteria:**
-- All CI checks green on `.github/workflows/ci.yml`; App Check & Crashlytics active; **v1.0** live on Apple App Store, Google Play, and `whofedsnoop.com`.
+- Unsigned release CI green on [`.github/workflows/ci.yml`](../.github/workflows/ci.yml); App Check (Play App Signing + App Attest), Crashlytics + automated symbolication, and `$0` Remote Config version gate active; simultaneous staged/phased **v1.0** live on Google Play, Apple App Store, and `whofedsnoop.com`.
 
 ---
 
@@ -344,7 +374,7 @@ flowchart LR
 - [ ] **Dogfood Sprint 1:** Upgrade `who-fed-snoop` to Blaze (`$1/$5` budget alerts, `minInstances: 0` / `maxInstances: 5`, Artifact Registry `<= 2` image retention); wire Android `firebase_messaging` + `POST_NOTIFICATIONS` + private `households/{id}/devices/{installationId}`; fix `/tap` push deep-link bug to `/h/{id}`; add `onMealDeleted` Undo retraction + calm treat notifications; wire background FCM widget refresh, offline `WriteBatch` meal fallback, and `limit = 20` history cap; activate `.github/workflows/ci.yml` + Emulator tests for `firestore.rules` & `functions/`. *(Firestore rules, Hosting & all 3 Node 24 Functions deployed live with 1-day Artifact Registry cleanup; set `$1/$5` GCP budget alerts & run 2-phone smoke test to close.)*
 - [ ] **Dogfood Sprint 2:** Configure permanent local Android upload keystore (`android/key.properties`); fix `.well-known` deploy in `firebase.json` + publish release SHA-256 in `assetlinks.json`; migrate widget `Feed` button to explicit local `Intent`; replace `/tap/{householdId}` with strict `/t/{tagToken}` + `/nfcTags/{tagToken}` rules and build in-app **"Program Blank NFC Sticker"** writer (`nfc_manager`). *(Code, permanent upload keystore + SHA-256 `assetlinks.json`, `.well-known` Hosting config, `/nfcTags/{tagToken}` rules + Emulator tests, explicit widget `Intent`, and in-app NFC writer verified locally; pending Firebase deploy + 1-time phone reinstall & physical NTAG213 sticker test.)*
 - [ ] **Dogfood Sprint 3:** Ship local-first Smart Missed-Meal Reminders (`MealReminderService` + native Android `AlarmManager`) cancelled automatically via background FCM push (`0` Firestore reads) with Android lock-screen `[I Fed {petName}]` action. *(Code, UI, Kotlin engine/tests, and rules verified locally; pending Firebase rules deploy + final signed GitHub Release APK & live test.)*
-- [ ] **Phase 0:** Remove `ensureDefaultHousehold` from cold start; defer `signInAnonymously()` + enable Anonymous Auto-Cleanup (`0` MAUs for Demo Mode/bots); preserve `household_snoop_01` (`isPro: true`); persist `activeHouseholdId` & `knownHouseholdIds`; lock down `firestore.rules`, `/joinCodes/{code}` (Crockford Base32), & revocable `/s/{sitterToken}` passes; decouple Snoop-specific copy + add **Comic Pet Archetype Picker** (*Doodle, Retriever, Corgi, Frenchie, Cat*); add optional **Back Up My Pack** (Google/Apple linking) + **Delete Account & Data**.
-- [ ] **Phase 2:** Generate & configure `ios/` target, SwiftUI WidgetKit (Light + Dark comic style, Home + Lock Screen + interactive `Button(intent:)`), CoreNFC `/t/{tagToken}` read/write/claim, iOS `UNNotificationAction` reminder action, `apple-app-site-association`, and Web Push (`firebase-messaging-sw.js` + VAPID).
-- [ ] **Phase 3 (Free `v1.0` Public Launch):** Wire household IANA `timezone`; add Android/iOS release CI jobs; enable App Check, Crashlytics, Analytics, billing kill-switch (+ optional Cloudflare CDN shield), R8, OpenGraph cards, `web/index.html` & `web/manifest.json` branding, store screenshots, `/privacy` & `/terms`, final Light+Dark WCAG a11y pass, and publish free **v1.0** on Google Play, Apple App Store, and `whofedsnoop.com`.
+- [ ] **Phase 0:** Remove `ensureDefaultHousehold` from cold start; defer `signInAnonymously()` + enable Anonymous Auto-Cleanup (`0` MAUs for Demo Mode/bots); preserve `household_snoop_01` (`isPro: true`); persist `activeHouseholdId` & `knownHouseholdIds`; lock down `firestore.rules`, `/joinCodes/{code}` (Crockford Base32), & revocable `/s/{sitterToken}` passes; decouple Snoop-specific copy + add **Comic Pet Archetype Picker** (*Doodle, Retriever, Corgi, Frenchie, Cat*); add optional **Back Up My Pack** (Google/Apple linking) + **Delete Account & Data**; open Personal Google Play Console, migrate Android `applicationId` to `com.whofedsnoop.app` (Firebase + **Play App Signing** SHA-256 in `assetlinks.json`), set up `android/fastlane` (`supply`) + monotonic `X.Y.Z+N` AAB, move Keni & Ashley to **Play Internal** (retiring sideloaded APKs), adopt **Hosting Preview Channels**, and start the ≥12-tester × 14-day **Play Closed Testing** clock.
+- [ ] **Phase 2:** Enroll in Personal Apple Developer Program (\$99/yr); generate & configure `ios/` target (`com.whofedsnoop.app`), SwiftUI WidgetKit (Light + Dark comic style, Home + Lock Screen + interactive `Button(intent:)`), CoreNFC `/t/{tagToken}` read/write/claim, iOS `UNNotificationAction` reminder action, `apple-app-site-association`, and Web Push (`firebase-messaging-sw.js` + VAPID); set up `ios/fastlane` (`pilot` + `.p8` + Xcode automatic signing) for **TestFlight Internal → External**; and submit Google Play Production access review once the 14-day Closed Testing gate clears.
+- [ ] **Phase 3 (Free `v1.0` Public Launch):** Wire household IANA `timezone`; add **unsigned** Android AAB / iOS release build checks to `.github/workflows/ci.yml` (zero secrets in GitHub) + automated Crashlytics symbolication (R8 `mapping.txt` & iOS dSYMs); enable App Check (Play App Signing + App Attest + reCAPTCHA Enterprise), `$0` **Firebase Remote Config** (`min_supported_build` + maintenance banner) + N-1 backwards-compatible deploys, Crashlytics, Analytics, billing kill-switch (+ optional Cloudflare CDN shield), R8 keep rules + 16 KB page-size check, OpenGraph cards, `web/index.html` & `web/manifest.json` branding, store screenshots, `/privacy` & `/terms`, **App Review Submission Kit**, final Light+Dark WCAG a11y pass, Hosting Preview Channel check, and **simultaneous staged/phased `v1.0`** launch on Google Play (`10%→50%→100%`), Apple App Store (`7-day Phased Release`), and `whofedsnoop.com`.
 - [ ] **Phase 4 (Post-Launch `v1.1+`):** Ship `in_app_purchase` / RevenueCat (**\$3.99** Lifetime Pro + Tip Jar) & **\$12** Snoop Tap Tag Stripe checkout (with claim-to-unlock), single-doc Multi-Pet Tabs & Daily Meds, Voice/Watch shortcuts, and opt-in Poop/Potty check-in (`[FB-004]`).
