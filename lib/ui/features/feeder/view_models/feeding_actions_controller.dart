@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
 
 import '../../../../data/repositories/household_repository.dart';
+import '../../../../data/repositories/household_state_policy.dart';
 import '../../../../domain/models/feeding_event.dart';
 import '../../../../domain/models/meal_window.dart';
+import '../../../../domain/models/pet_avatar.dart';
 import '../../../../domain/models/treat_event.dart';
 import 'household_session_controller.dart';
 import 'partner_activity_detector.dart';
@@ -22,8 +24,7 @@ class FeedingActionsController {
     required VoidCallback clearError,
     required VoidCallback onChanged,
     required void Function(Object error) onError,
-  })  : _repository = repository,
-        _session = session,
+  })  : _session = session,
         _partnerDetector = partnerDetector,
         _undoController = undoController,
         _clock = clock,
@@ -31,8 +32,8 @@ class FeedingActionsController {
         _onChanged = onChanged,
         _onError = onError;
 
-  final HouseholdRepository _repository;
   final HouseholdSessionController _session;
+  HouseholdRepository get _repository => _session.repository;
   final PartnerActivityDetector _partnerDetector;
   final UndoStackController _undoController;
   final DateTime Function() _clock;
@@ -251,11 +252,18 @@ class FeedingActionsController {
     );
   }
 
-  /// Validates and persists custom meal windows, daily treat goal, and/or pet name.
+  /// Validates and persists custom meal windows, daily treat goal, pet name, and pet profile.
   Future<bool> updateHouseholdSettings({
     MealSchedule? schedule,
     int? dailyTreatLimit,
     String? petName,
+    PetAvatar? petAvatar,
+    String? petSubtitle,
+    int? weightLbs,
+    String? careNotes,
+    bool clearPetSubtitle = false,
+    bool clearWeightLbs = false,
+    bool clearCareNotes = false,
     bool rethrowOnError = false,
   }) async {
     if (_isDisposed || _isUpdatingSettings) return false;
@@ -265,14 +273,25 @@ class FeedingActionsController {
       _onError('No active household loaded.');
       return false;
     }
-    final validationError = _validateSettings(
-      schedule: schedule,
-      dailyTreatLimit: dailyTreatLimit,
-      petName: petName,
-    );
-    if (validationError != null) {
-      if (rethrowOnError) throw ArgumentError(validationError);
-      _onError(validationError);
+    if (_session.isSitterModeAt(_clock())) {
+      const msg = 'Dog sitters cannot edit household settings.';
+      if (rethrowOnError) throw StateError(msg);
+      _onError(msg);
+      return false;
+    }
+    try {
+      HouseholdStatePolicy.validateSettingsInputs(
+        schedule: schedule,
+        dailyTreatLimit: dailyTreatLimit,
+        petName: petName,
+        petAvatar: petAvatar,
+        petSubtitle: petSubtitle,
+        weightLbs: weightLbs,
+        careNotes: careNotes,
+      );
+    } on ArgumentError catch (e) {
+      if (rethrowOnError) rethrow;
+      _onError(e.message?.toString() ?? e.toString());
       return false;
     }
 
@@ -289,6 +308,13 @@ class FeedingActionsController {
           schedule: schedule,
           dailyTreatLimit: dailyTreatLimit,
           petName: petName,
+          petAvatar: petAvatar,
+          petSubtitle: petSubtitle,
+          clearPetSubtitle: clearPetSubtitle,
+          weightLbs: weightLbs,
+          clearWeightLbs: clearWeightLbs,
+          careNotes: careNotes,
+          clearCareNotes: clearCareNotes,
         );
         if (_isDisposed || _session.householdId != targetHouseholdId) return false;
 
@@ -369,22 +395,5 @@ class FeedingActionsController {
 
   void dispose() {
     _isDisposed = true;
-  }
-
-  String? _validateSettings({MealSchedule? schedule, int? dailyTreatLimit, String? petName}) {
-    if (schedule != null) {
-      final scheduleError = schedule.validate();
-      if (scheduleError != null) return scheduleError;
-    }
-    if (dailyTreatLimit != null && (dailyTreatLimit < 1 || dailyTreatLimit > 50)) {
-      return 'Daily treat limit must be between 1 and 50.';
-    }
-    if (petName != null) {
-      final trimmed = petName.trim();
-      if (trimmed.isEmpty || trimmed.length > 40) {
-        return 'Pet name must be between 1 and 40 characters.';
-      }
-    }
-    return null;
   }
 }

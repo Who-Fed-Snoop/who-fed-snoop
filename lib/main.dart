@@ -11,8 +11,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'data/repositories/firestore_household_repository.dart';
 import 'data/repositories/household_repository.dart';
 import 'data/repositories/household_state_policy.dart';
+import 'data/services/auth_account_service.dart';
 import 'data/services/meal_reminder_service.dart';
 import 'data/services/notification_prefs_store.dart';
+import 'data/services/pack_session_store.dart';
 import 'data/services/push_notification_service.dart';
 import 'data/services/scoop_holder_store.dart';
 import 'data/services/theme_mode_store.dart';
@@ -29,20 +31,18 @@ const bool _useFirebaseEmulator = bool.fromEnvironment(
   defaultValue: false,
 );
 
-/// Pass `--dart-define=USE_IN_MEMORY_REPO=true` to force the offline in-memory repo.
+/// Pass `--dart-define=USE_IN_MEMORY_REPO=true` to force offline Demo Mode.
 const bool _forceInMemoryRepo = bool.fromEnvironment(
   'USE_IN_MEMORY_REPO',
   defaultValue: false,
 );
 
-String _resolveInitialInMemoryUid({
+String _resolveDemoMemberUid({
   required String? savedUid,
   required String? savedName,
 }) {
   final trimmedUid = savedUid?.trim();
-  if (trimmedUid != null && trimmedUid.isNotEmpty) {
-    return trimmedUid;
-  }
+  if (trimmedUid != null && trimmedUid.isNotEmpty) return trimmedUid;
   return HouseholdStatePolicy.resolveInMemoryUidForName(
     savedName ?? '',
     fallback: HouseholdStatePolicy.keniUid,
@@ -55,33 +55,48 @@ Future<void> main() async {
   ScoopHolderStore scoopHolderStore;
   ThemeModeStore themeModeStore;
   NotificationPrefsStore notificationPrefsStore;
+  PackSessionStore packSessionStore;
   try {
     final prefs = await SharedPreferences.getInstance();
     scoopHolderStore = SharedPreferencesScoopHolderStore(prefs);
     themeModeStore = SharedPreferencesThemeModeStore(prefs);
     notificationPrefsStore = SharedPreferencesNotificationPrefsStore(prefs);
+    packSessionStore = SharedPreferencesPackSessionStore(prefs);
   } on Object {
     scoopHolderStore = InMemoryScoopHolderStore();
     themeModeStore = InMemoryThemeModeStore();
     notificationPrefsStore = InMemoryNotificationPrefsStore();
+    packSessionStore = InMemoryPackSessionStore();
   }
 
   final themeModeController = ThemeModeController(themeModeStore);
   final savedMemberName = scoopHolderStore.getMemberName();
   final savedMemberUid = scoopHolderStore.getMemberUid();
-
   final widgetSyncService = WidgetSyncService(
     useEmulator: _useFirebaseEmulator,
   );
-  HouseholdRepository repository;
-  var initialMemberUid = _resolveInitialInMemoryUid(
-    savedUid: savedMemberUid,
-    savedName: savedMemberName,
-  );
 
+  HouseholdRepository repository;
+  AuthAccountService? authAccountService;
+  var initialHouseholdId = '';
+  var initialMemberUid = '';
+  var initialMemberName = savedMemberName ?? '';
+  var startOnWelcome = true;
+  var isDemoMode = false;
   var firebaseReady = false;
+  String? bootstrapError;
+
   if (_forceInMemoryRepo) {
     repository = InMemoryHouseholdRepository();
+    authAccountService = InMemoryAuthAccountService();
+    initialHouseholdId = HouseholdStatePolicy.defaultHouseholdId;
+    initialMemberUid = _resolveDemoMemberUid(
+      savedUid: savedMemberUid,
+      savedName: savedMemberName,
+    );
+    initialMemberName = savedMemberName ?? 'Keni';
+    startOnWelcome = false;
+    isDemoMode = true;
   } else {
     try {
       await Firebase.initializeApp(
@@ -89,7 +104,9 @@ Future<void> main() async {
       );
 
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-        FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+        FirebaseMessaging.onBackgroundMessage(
+          firebaseMessagingBackgroundHandler,
+        );
       }
 
       if (_useFirebaseEmulator) {
@@ -97,26 +114,24 @@ Future<void> main() async {
         await FirebaseAuth.instance.useAuthEmulator('localhost', 9099);
       }
 
-      final credential = await FirebaseAuth.instance.signInAnonymously();
-      final uid = credential.user?.uid;
-      if (uid != null) {
-        initialMemberUid = uid;
-      }
-
-      final firestoreRepo = FirestoreHouseholdRepository();
-      await firestoreRepo.ensureDefaultHousehold(
-        memberUid: initialMemberUid,
-        memberName: savedMemberName,
+      authAccountService = FirebaseAuthAccountService(
+        auth: FirebaseAuth.instance,
       );
-      repository = firestoreRepo;
+      repository = FirestoreHouseholdRepository();
       firebaseReady = true;
-    } on Object {
-      // Fallback to in-memory repository if running offline or without Firebase platform support
+
+      final currentUser = FirebaseAuth.instance.currentUser;
+      final savedActiveHouseholdId = packSessionStore.getActiveHouseholdId();
+      if (currentUser != null && savedActiveHouseholdId != null) {
+        initialHouseholdId = savedActiveHouseholdId;
+        initialMemberUid = currentUser.uid;
+        startOnWelcome = false;
+      }
+    } on Object catch (e) {
+      // Never silently drop into an in-memory repo pretending to cloud-sync.
       repository = InMemoryHouseholdRepository();
-      initialMemberUid = _resolveInitialInMemoryUid(
-        savedUid: savedMemberUid,
-        savedName: savedMemberName,
-      );
+      bootstrapError = FeederViewModel.formatErrorMessage(e);
+      startOnWelcome = true;
     }
   }
 
@@ -131,17 +146,41 @@ Future<void> main() async {
     useEmulator: _useFirebaseEmulator,
   );
 
-  final viewModel = FeederViewModel(
+  var pushInitialized = false;
+  late final FeederViewModel viewModel;
+
+  void ensurePushInitialized(String householdId, String memberUid) {
+    if (!firebaseReady || pushInitialized || viewModel.isDemoMode || viewModel.isWelcomeMode) {
+      return;
+    }
+    pushInitialized = true;
+    unawaited(
+      pushNotificationService.initialize(
+        householdId: householdId,
+        memberUid: memberUid,
+        onDeepLink: viewModel.handleIncomingUri,
+      ),
+    );
+  }
+
+  viewModel = FeederViewModel(
     repository: repository,
     widgetSyncService: widgetSyncService,
     scoopHolderStore: scoopHolderStore,
+    packSessionStore: packSessionStore,
+    authAccountService: authAccountService,
     pushNotificationService: pushNotificationService,
+    notificationPrefsStore: notificationPrefsStore,
     mealReminderService: mealReminderService,
+    onRealSessionActivated: ensurePushInitialized,
+    initialHouseholdId: initialHouseholdId,
     initialMemberUid: initialMemberUid,
-    initialMemberName: savedMemberName ?? 'Keni',
+    initialMemberName: initialMemberName,
+    startOnWelcome: startOnWelcome,
+    isDemoMode: isDemoMode,
+    bootstrapError: bootstrapError,
   );
 
-  // Connect Android App Links / NFC / Home Screen Widget button & Web URL routing
   final bridgeLaunch = await widgetSyncService.initDeepLinkBridge(
     onDeepLinkReceived: viewModel.handleIncomingUri,
     onWidgetFeedRequested: viewModel.handleWidgetFeedAction,
@@ -156,19 +195,20 @@ Future<void> main() async {
 
   if (bridgeLaunch.initialWidgetFeedHouseholdId != null) {
     unawaited(
-      viewModel.handleWidgetFeedAction(bridgeLaunch.initialWidgetFeedHouseholdId!),
+      viewModel.handleWidgetFeedAction(
+        bridgeLaunch.initialWidgetFeedHouseholdId!,
+      ),
     );
   }
   if (bridgeLaunch.initialUri != null) {
     unawaited(viewModel.handleIncomingUri(bridgeLaunch.initialUri!));
   }
-  unawaited(
-    pushNotificationService.initialize(
-      householdId: viewModel.household?.id ?? HouseholdStatePolicy.defaultHouseholdId,
-      memberUid: initialMemberUid,
-      onDeepLink: viewModel.handleIncomingUri,
-    ),
-  );
+  if (firebaseReady &&
+      !startOnWelcome &&
+      initialHouseholdId.isNotEmpty &&
+      initialMemberUid.isNotEmpty) {
+    ensurePushInitialized(initialHouseholdId, initialMemberUid);
+  }
 }
 
 class WhoFedSnoopApp extends StatefulWidget {

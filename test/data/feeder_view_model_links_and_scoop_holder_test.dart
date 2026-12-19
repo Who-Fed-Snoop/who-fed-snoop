@@ -101,15 +101,24 @@ void main() {
         expect(vm.isSitterMode, isFalse);
         expect(vm.partnerNotificationBanner, isNull);
 
-        // Valid /s/SNOOP4 activates Dog Sitter mode cleanly
-        await vm.handleIncomingUri(
-          Uri.parse('https://whofedsnoop.com/s/SNOOP4'),
+        // Valid /s/SNOOPSITTER1 on a non-member guest activates Dog Sitter mode cleanly
+        final sitterVm = FeederViewModel(
+          repository: repo,
+          widgetSyncService: WidgetSyncService(),
+          initialMemberUid: 'uid_sitter_guest',
+          initialMemberName: '',
+          startOnWelcome: true,
+          clock: () => fixedNow,
         );
-        expect(vm.errorMessage, isNull);
-        expect(vm.currentMemberName, equals('Dog Sitter'));
-        expect(vm.isSitterMode, isTrue);
+        addTearDown(sitterVm.dispose);
+        await sitterVm.handleIncomingUri(
+          Uri.parse('https://whofedsnoop.com/s/SNOOPSITTER1'),
+        );
+        expect(sitterVm.errorMessage, isNull);
+        expect(sitterVm.currentMemberName, equals('Dog Sitter'));
+        expect(sitterVm.isSitterMode, isTrue);
         expect(
-          vm.partnerNotificationBanner,
+          sitterVm.partnerNotificationBanner,
           contains('Dog Sitter Guest Pass active'),
         );
       },

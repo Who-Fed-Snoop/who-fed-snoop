@@ -3,15 +3,22 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../../../data/repositories/household_repository.dart';
+import '../../../../data/repositories/household_state_policy.dart';
+import '../../../../data/services/auth_account_service.dart';
 import '../../../../data/services/meal_reminder_service.dart';
 import '../../../../data/services/nfc_tag_writer_service.dart';
+import '../../../../data/services/notification_prefs_store.dart';
+import '../../../../data/services/pack_session_store.dart';
 import '../../../../data/services/push_notification_service.dart';
 import '../../../../data/services/scoop_holder_store.dart';
 import '../../../../data/services/widget_sync_service.dart';
 import '../../../../domain/models/feeding_event.dart';
 import '../../../../domain/models/household.dart';
 import '../../../../domain/models/meal_window.dart';
+import '../../../../domain/models/pet_avatar.dart';
+import '../../../../domain/models/sitter_pass.dart';
 import '../../../../domain/models/treat_event.dart';
+import 'account_backup_controller.dart';
 import 'deep_link_coordinator.dart';
 import 'feeding_actions_controller.dart';
 import 'household_session_controller.dart';
@@ -20,42 +27,56 @@ import 'undo_stack_controller.dart';
 
 export 'undo_stack_controller.dart' show PendingUndoEntry, UndoKind;
 
-/// ViewModel facade managing the 1-tap feeding screen, custom household feeding
-/// windows, orthogonal treat jar tracking, 10-second LIFO Undo stack, partner
-/// notifications, deep links, and Android widget state synchronization.
-///
-/// Cost-Control Design:
-/// - Streams ONLY the single `households/{id}` document by default (1 read per state change).
-/// - Lazily subscribes to the 7-day `feedings` and `treats` subcollections only when
-///   the user expands the history section, cutting Firestore read volume by >90%.
+/// ViewModel facade managing the 1-tap feeding screen, Welcome/Demo modes,
+/// custom household feeding windows, orthogonal treat jar tracking, 10-second
+/// LIFO Undo stack, partner notifications, account backup, sitter passes, deep
+/// links, and Android widget state synchronization.
 class FeederViewModel extends ChangeNotifier {
   FeederViewModel({
     required HouseholdRepository repository,
     required WidgetSyncService widgetSyncService,
     ScoopHolderStore? scoopHolderStore,
+    PackSessionStore? packSessionStore,
+    AuthAccountService? authAccountService,
     PushNotificationService? pushNotificationService,
+    NotificationPrefsStore? notificationPrefsStore,
     MealReminderService? mealReminderService,
     NfcTagWriterService? nfcTagWriterService,
+    HouseholdRepository Function()? demoRepositoryFactory,
+    void Function(String householdId, String memberUid)? onRealSessionActivated,
     String initialHouseholdId = InMemoryHouseholdRepository.defaultHouseholdId,
     String initialMemberUid = InMemoryHouseholdRepository.keniUid,
     String initialMemberName = 'Keni',
+    bool startOnWelcome = false,
+    bool isDemoMode = false,
+    String? bootstrapError,
     DateTime Function()? clock,
   })  : _clock = clock ?? DateTime.now,
         _widgetSyncService = widgetSyncService,
         _pushNotificationService = pushNotificationService,
         _mealReminderService = mealReminderService ?? MealReminderService(),
-        _repository = repository,
-        _nfcTagWriterService = nfcTagWriterService ?? NfcTagWriterService(repository: repository) {
+        _packSessionStore = packSessionStore,
+        _demoRepositoryFactory = demoRepositoryFactory ?? (() => InMemoryHouseholdRepository()),
+        _onRealSessionActivated = onRealSessionActivated,
+        _primaryNfcTagWriter = nfcTagWriterService ?? NfcTagWriterService(repository: repository),
+        _nfcTagWriterInjected = nfcTagWriterService != null,
+        _bootstrapError = bootstrapError {
+    _nfcTagWriterService = _primaryNfcTagWriter;
     _pushNotificationService?.onStatusChanged = _notifyIfActive;
     _undoController = UndoStackController(onChanged: _notifyIfActive);
     _session = HouseholdSessionController(
       repository: repository,
       scoopHolderStore: scoopHolderStore,
+      packSessionStore: packSessionStore,
+      authAccountService: authAccountService,
       partnerDetector: _partnerDetector,
       undoController: _undoController,
       initialHouseholdId: initialHouseholdId,
       initialMemberUid: initialMemberUid,
       initialMemberName: initialMemberName,
+      startOnWelcome: startOnWelcome,
+      isDemoMode: isDemoMode,
+      clock: _clock,
       onChanged: _notifyIfActive,
       clearError: () => _errorMessage = null,
       onPartnerBanner: (banner) => _partnerNotificationBanner = banner,
@@ -65,6 +86,10 @@ class FeederViewModel extends ChangeNotifier {
         if (rescheduleTimer) _scheduleWindowTransitionTimer();
       },
       onActiveSessionChanged: (householdId, memberUid) {
+        if (_session.isDemoMode || _session.isWelcomeMode || _session.isSitterModeAt(_clock())) {
+          return;
+        }
+        _onRealSessionActivated?.call(householdId, memberUid);
         final pushService = _pushNotificationService;
         if (pushService != null) {
           unawaited(
@@ -86,20 +111,40 @@ class FeederViewModel extends ChangeNotifier {
       onChanged: _notifyIfActive,
       onError: _captureError,
     );
+    _accountBackup = AccountBackupController(
+      session: _session,
+      authAccountService: authAccountService,
+      packSessionStore: packSessionStore,
+      scoopHolderStore: scoopHolderStore,
+      notificationPrefsStore: notificationPrefsStore,
+      mealReminderService: _mealReminderService,
+      clock: _clock,
+      clearError: () => _errorMessage = null,
+      onChanged: _notifyIfActive,
+      onPartnerBanner: (banner) => _partnerNotificationBanner = banner,
+      onError: _captureError,
+    );
     _deepLinkCoordinator = _buildDeepLinkCoordinator(repository);
-    _scheduleWindowTransitionTimer();
+    if (!startOnWelcome) _scheduleWindowTransitionTimer();
   }
 
   final DateTime Function() _clock;
   final WidgetSyncService _widgetSyncService;
   final PushNotificationService? _pushNotificationService;
   final MealReminderService _mealReminderService;
-  final HouseholdRepository _repository;
-  final NfcTagWriterService _nfcTagWriterService;
+  final PackSessionStore? _packSessionStore;
+  final HouseholdRepository Function() _demoRepositoryFactory;
+  final void Function(String householdId, String memberUid)? _onRealSessionActivated;
+  final NfcTagWriterService _primaryNfcTagWriter;
+  final bool _nfcTagWriterInjected;
   final PartnerActivityDetector _partnerDetector = PartnerActivityDetector();
+  final String? _bootstrapError;
+
+  late NfcTagWriterService _nfcTagWriterService;
   late final UndoStackController _undoController;
   late final HouseholdSessionController _session;
   late final FeedingActionsController _actions;
+  late final AccountBackupController _accountBackup;
   late final DeepLinkCoordinator _deepLinkCoordinator;
 
   Timer? _windowTransitionTimer;
@@ -110,6 +155,15 @@ class FeederViewModel extends ChangeNotifier {
   String? _errorMessage;
   String? _partnerNotificationBanner;
 
+  AccountStatus get accountStatus => _accountBackup.accountStatus;
+  bool get isAccountBusy => _accountBackup.isAccountBusy;
+  bool get isManagingSitterPass => _accountBackup.isManagingSitterPass;
+  bool get isWelcomeMode => _session.isWelcomeMode;
+  bool get isDemoMode => _session.isDemoMode;
+  String? get bootstrapError => _bootstrapError;
+  List<String> get knownHouseholdIds =>
+      _packSessionStore?.getKnownHouseholdIds() ?? const <String>[];
+  SitterPass? get activeSitterPass => household?.sitterPass;
   Household? get household => _session.household;
   List<FeedingEvent> get history => _session.history;
   List<TreatEvent> get recentTreats => _session.recentTreats;
@@ -140,81 +194,105 @@ class FeederViewModel extends ChangeNotifier {
   String get currentMemberName => _session.currentMemberName;
   bool get isDeviceBound => _session.isDeviceBound;
   bool get needsScoopHolderPrompt => _session.needsScoopHolderPrompt;
-  bool get isSitterMode => _session.isSitterMode;
+  bool get isSitterMode => _session.isSitterModeAt(_clock());
+  bool get canEditSettings => !isSitterMode;
   bool get canSimulatePartner => _session.canSimulatePartner;
 
-  /// Active household feeding schedule (defaults to 4:00 AM Breakfast & 2:00 PM Dinner).
+  /// Returns `true` when the active user can delete/undo a meal or treat entry.
+  bool canDeleteEntry(String actorUid, DateTime eventTime) =>
+      !isSitterMode ||
+      (actorUid == currentMemberUid &&
+          HouseholdStatePolicy.canSitterUndo(
+            eventTime: eventTime,
+            now: _clock(),
+          ));
+
   MealSchedule get schedule => household?.schedule ?? const MealSchedule();
-
-  /// Daily household treat allowance before showing a soft warning badge.
   int get dailyTreatLimit => household?.dailyTreatLimit ?? 4;
-
-  /// Current timestamp according to the injected clock.
   DateTime get currentNow => _clock();
-
-  /// Household logical date (`YYYY-MM-DD`), rolling over at the earliest morning window.
   String get currentLogicalDate => schedule.logicalDateFor(_clock());
-
-  /// Currently active meal window for [_clock] and [schedule].
   ActiveMealWindow get activeWindow => ActiveMealWindow.forTime(_clock(), schedule: schedule);
-
-  /// Set of `windowId`s already logged on the active logical date.
   Set<String> get todayLoggedWindowIds =>
       household?.fedWindowIdsForDate(activeWindow.windowDate) ?? const <String>{};
-
-  /// Regular meal logged for [activeWindow], if any (never satisfied by treats or bonus scoops).
   FeedingEvent? get currentWindowFeeding => household?.feedingForWindow(activeWindow);
-
   bool get isCurrentWindowFed => currentWindowFeeding != null;
-
-  /// Treats logged on [currentLogicalDate], newest first.
   List<TreatEvent> get todayTreats =>
       household?.treatsForDate(currentLogicalDate) ?? const <TreatEvent>[];
-
-  /// Total treat units (`sum(quantity)`) given on [currentLogicalDate].
   int get todayTreatCount => household?.treatCountForDate(currentLogicalDate) ?? 0;
-
-  /// Total estimated treat calories (`sum(totalCalories)`) on [currentLogicalDate].
   int get todayTreatCalories => household?.treatCaloriesForDate(currentLogicalDate) ?? 0;
-
-  /// True when [todayTreatCount] strictly exceeds [dailyTreatLimit].
   bool get isOverTreatLimit => household?.isOverTreatLimit(currentLogicalDate) ?? false;
-
-  /// Read-only view of all active 10-second Undo entries (oldest to newest).
   List<PendingUndoEntry> get undoStack => _undoController.entries;
-
-  /// Top-of-stack Undo entry that [undoLastAction] will revert next.
   PendingUndoEntry? get activeUndoEntry => _undoController.activeEntry;
-
-  /// Count of pending items currently in the 10-second Undo stack.
   int get pendingUndoCount => _undoController.length;
-
-  /// Seconds remaining on the top-of-stack Undo entry (`0` when empty).
   int get undoSecondsRemaining => _undoController.secondsRemaining;
-
-  /// True when at least one unexpired entry is available to undo.
   bool get canUndo => _undoController.canUndo;
-
-  /// Formatted status copy for the Undo bar.
   String get undoBannerText => _undoController.bannerText;
-
   String? get partnerNotificationBanner => _partnerNotificationBanner;
   HomeWidgetSnapshot? get widgetSnapshot => _widgetSyncService.latestSnapshot;
 
-  /// Lazily toggles the 7-day meal & treat history streams so daily 2-second glances
-  /// only read 1 Firestore document (`households/{id}`).
   void toggleHistoryExpanded() => _session.toggleHistoryExpanded();
-
-  /// Loads an additional page of Belly Log history entries (in steps of 20, up to 100).
   void loadMoreHistory() => _session.loadMoreHistory();
 
-  /// Updates whether Treat Jar logs emit low-priority partner notifications.
+  Future<void> enterDemoMode() async {
+    if (_isDisposed) return;
+    final demoRepo = _demoRepositoryFactory();
+    _pendingUnclaimedTagToken = null;
+    if (!_nfcTagWriterInjected) {
+      _nfcTagWriterService = NfcTagWriterService(repository: demoRepo);
+    }
+    await _session.enterDemoMode(demoRepo);
+    _scheduleWindowTransitionTimer();
+  }
+
+  Future<void> exitDemoMode() async {
+    if (_isDisposed) return;
+    _pendingUnclaimedTagToken = null;
+    if (!_nfcTagWriterInjected) _nfcTagWriterService = _primaryNfcTagWriter;
+    await _session.exitDemoMode();
+    _windowTransitionTimer?.cancel();
+    _windowTransitionTimer = null;
+  }
+
+  Future<GoogleLinkResult> linkOrSignInWithGoogle({
+    bool rethrowOnError = false,
+  }) =>
+      _accountBackup.linkOrSignInWithGoogle(rethrowOnError: rethrowOnError);
+
+  Future<void> leaveActiveHousehold({bool rethrowOnError = false}) =>
+      _accountBackup.leaveActiveHousehold(rethrowOnError: rethrowOnError);
+
+  Future<void> deleteAccountAndData({bool rethrowOnError = false}) =>
+      _accountBackup.deleteAccountAndData(rethrowOnError: rethrowOnError);
+
+  Future<SitterPass?> createOrRotateSitterPass({
+    Duration? expiresIn,
+    bool rethrowOnError = false,
+  }) =>
+      _accountBackup.createOrRotateSitterPass(
+        expiresIn: expiresIn,
+        rethrowOnError: rethrowOnError,
+      );
+
+  Future<void> revokeSitterPass({bool rethrowOnError = false}) =>
+      _accountBackup.revokeSitterPass(rethrowOnError: rethrowOnError);
+
+  Future<void> switchHouseholdById(String householdId) => _session.switchHouseholdById(householdId);
+
+  Future<void> joinAsSitter({
+    required String sitterToken,
+    String sitterName = 'Dog Sitter',
+  }) async {
+    await _session.joinAsSitter(
+      sitterToken: sitterToken,
+      sitterName: sitterName,
+    );
+  }
+
   Future<void> setTreatAlertsEnabled(bool enabled) async {
     await _pushNotificationService?.setTreatAlertsEnabled(enabled);
     _notifyIfActive();
   }
 
-  /// Enables or mutes local missed-meal cutoff alerts on this device only.
   Future<void> setMissedMealRemindersEnabled(bool enabled) async {
     await _mealReminderService.setMissedMealRemindersEnabled(enabled);
     _notifyIfActive();
@@ -229,23 +307,18 @@ class FeederViewModel extends ChangeNotifier {
     }
   }
 
-  /// Requests OS notification permission and registers this device for partner push alerts.
   Future<bool> requestPushPermission() async {
     final granted = await _pushNotificationService?.requestNotificationPermission() ?? false;
     _notifyIfActive();
     return granted;
   }
 
-  /// Re-subscribes to the household document stream after an initial load error.
   void retryHouseholdSubscription() => _session.retryHouseholdSubscription();
 
-  /// Primary 1-tap action: logs the current meal window for the active member.
   Future<void> markPetFed({bool isExtraMeal = false}) async {
     await _actions.markPetFed(isExtraMeal: isExtraMeal);
   }
 
-  /// Logs a 1-tap preset treat (`quantity = 1`) without affecting meal window status,
-  /// pushing a non-clobbering 10-second Undo entry onto [undoStack].
   Future<TreatEvent?> logQuickTreat(
     TreatPreset preset, {
     bool rethrowOnError = false,
@@ -257,7 +330,6 @@ class FeederViewModel extends ChangeNotifier {
         rethrowOnError: rethrowOnError,
       );
 
-  /// Logs a custom treat with configurable label, quantity, calories, and optional note.
   Future<TreatEvent?> logCustomTreat({
     required String label,
     int quantity = 1,
@@ -274,25 +346,33 @@ class FeederViewModel extends ChangeNotifier {
         rethrowOnError: rethrowOnError,
       );
 
-  /// Deletes a specific treat from Today's Treats / history and removes any matching
-  /// entry from [undoStack].
-  Future<void> deleteTreat(
-    String treatId, {
-    bool rethrowOnError = false,
-  }) =>
+  Future<void> deleteTreat(String treatId, {bool rethrowOnError = false}) =>
       _actions.deleteTreat(treatId, rethrowOnError: rethrowOnError);
 
-  /// Validates and persists custom meal windows, daily treat goal, and/or pet name.
   Future<bool> updateHouseholdSettings({
     MealSchedule? schedule,
     int? dailyTreatLimit,
     String? petName,
+    PetAvatar? petAvatar,
+    String? petSubtitle,
+    int? weightLbs,
+    String? careNotes,
+    bool clearPetSubtitle = false,
+    bool clearWeightLbs = false,
+    bool clearCareNotes = false,
     bool rethrowOnError = false,
   }) async {
     final saved = await _actions.updateHouseholdSettings(
       schedule: schedule,
       dailyTreatLimit: dailyTreatLimit,
       petName: petName,
+      petAvatar: petAvatar,
+      petSubtitle: petSubtitle,
+      weightLbs: weightLbs,
+      careNotes: careNotes,
+      clearPetSubtitle: clearPetSubtitle,
+      clearWeightLbs: clearWeightLbs,
+      clearCareNotes: clearCareNotes,
       rethrowOnError: rethrowOnError,
     );
     if (saved &&
@@ -306,8 +386,6 @@ class FeederViewModel extends ChangeNotifier {
     return saved;
   }
 
-  /// Simulates the partner (e.g. Ashley when Keni is active) logging the meal
-  /// from their Android phone when running in offline/demo mode.
   Future<void> simulatePartnerFeed({bool rethrowOnError = false}) =>
       _actions.simulatePartnerFeed(rethrowOnError: rethrowOnError);
 
@@ -323,13 +401,9 @@ class FeederViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Pops and reverts the top entry on the 10-second LIFO Undo stack.
   Future<void> undoLastAction() => _actions.undoLastAction();
-
-  /// Backward-compatible alias for [undoLastAction].
   Future<void> undoLastFeed() => undoLastAction();
 
-  /// Binds or switches the active phone Scoop Holder and syncs `members[uid].name`.
   Future<void> switchActiveMember({
     required String uid,
     required String name,
@@ -352,42 +426,46 @@ class FeederViewModel extends ChangeNotifier {
     }
   }
 
-  /// Binds an unbound device to a specific Scoop Holder for future cold starts.
   Future<void> bindScoopHolder({
     required String uid,
     required String name,
     bool rethrowOnError = false,
   }) =>
-      switchActiveMember(
-        uid: uid,
-        name: name,
-        rethrowOnError: rethrowOnError,
+      switchActiveMember(uid: uid, name: name, rethrowOnError: rethrowOnError);
+
+  Future<void> createNewHousehold({
+    required String memberName,
+    required String petName,
+    PetAvatar petAvatar = PetAvatar.doodle,
+    String? petSubtitle,
+    int? weightLbs,
+    String? careNotes,
+  }) =>
+      _session.createNewHousehold(
+        memberName: memberName,
+        petName: petName,
+        petAvatar: petAvatar,
+        petSubtitle: petSubtitle,
+        weightLbs: weightLbs,
+        careNotes: careNotes,
       );
 
-  /// Creates a brand new household and switches to it.
-  Future<void> createNewHousehold({required String memberName, required String petName}) =>
-      _session.createNewHousehold(memberName: memberName, petName: petName);
-
-  /// Joins an existing household using a 6-character code.
-  Future<void> joinHousehold({required String joinCode, required String memberName}) =>
+  Future<void> joinHousehold({
+    required String joinCode,
+    required String memberName,
+  }) =>
       _session.joinHousehold(joinCode: joinCode, memberName: memberName);
 
-  /// Processes incoming `/t`, `/h`, `/join`, and `/s` deep links via [DeepLinkCoordinator].
   Future<void> handleIncomingUri(Uri uri) => _deepLinkCoordinator.handleUri(uri);
-
-  /// Processes explicit Android Home Screen Widget Quick-Feed actions.
   Future<void> handleWidgetFeedAction(String householdId) =>
       _deepLinkCoordinator.handleWidgetFeedAction(householdId);
 
-  /// Dismisses any pending prompt to claim an unclaimed scanned NFC sticker.
   void dismissPendingUnclaimedTag() {
     if (_isDisposed || _pendingUnclaimedTagToken == null) return;
     _pendingUnclaimedTagToken = null;
     notifyListeners();
   }
 
-  /// Claims [pendingUnclaimedTagToken] for the active household and optionally logs
-  /// the active meal immediately.
   Future<bool> claimPendingNfcTag({
     bool logMealAfterClaim = true,
     String? label,
@@ -398,13 +476,19 @@ class FeederViewModel extends ChangeNotifier {
     if (_isDisposed || _isClaimingNfcTag || token == null || currentHousehold == null) {
       return false;
     }
+    if (_session.isSitterModeAt(_clock())) {
+      const msg = 'Dog sitters cannot link NFC tags.';
+      if (rethrowOnError) throw StateError(msg);
+      _captureError(msg);
+      return false;
+    }
 
     _isClaimingNfcTag = true;
     if (!rethrowOnError) _errorMessage = null;
     notifyListeners();
 
     try {
-      await _repository.claimNfcTag(
+      await _session.repository.claimNfcTag(
         tagToken: token,
         householdId: currentHousehold.id,
         claimedByUid: _session.currentMemberUid,
@@ -438,10 +522,8 @@ class FeederViewModel extends ChangeNotifier {
     }
   }
 
-  /// Re-evaluates the active meal window and logical date against [_clock],
-  /// re-syncs the Android Home Widget, and notifies listeners.
   void refreshForClockChange() {
-    if (_isDisposed) return;
+    if (_isDisposed || _session.isWelcomeMode) return;
     final now = _clock();
     final currentHousehold = household;
     if (currentHousehold != null) _syncWidgetAndReminders(currentHousehold, now: now);
@@ -449,41 +531,30 @@ class FeederViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _syncWidgetAndReminders(Household household, {DateTime? now}) {
-    final effectiveNow = now ?? _clock();
-    _widgetSyncService.syncHouseholdState(
-      household: household,
-      activeWindow: ActiveMealWindow.forTime(effectiveNow, schedule: household.schedule),
-      now: effectiveNow,
-    );
-    unawaited(
-      _mealReminderService.syncHouseholdReminders(
-        household: household,
-        now: effectiveNow,
-        memberName: _session.currentMemberName,
-      ),
-    );
-  }
-
-  /// Pauses the background window-transition timer when the host widget tree detaches.
   void cancelWindowTransitionTimer() {
     _isWindowTimerPaused = true;
     _windowTransitionTimer?.cancel();
     _windowTransitionTimer = null;
   }
 
-  /// Resumes the background window-transition timer when a host widget tree attaches.
   void ensureWindowTransitionTimer() {
-    if (_isDisposed) return;
+    if (_isDisposed || _session.isWelcomeMode) return;
     _isWindowTimerPaused = false;
     _scheduleWindowTransitionTimer();
   }
 
-  DeepLinkCoordinator _buildDeepLinkCoordinator(HouseholdRepository repository) =>
+  DeepLinkCoordinator _buildDeepLinkCoordinator(
+    HouseholdRepository repository,
+  ) =>
       DeepLinkCoordinator(
         repository: repository,
+        getRepository: () => _session.repository,
         isDisposed: () => _isDisposed,
         isLoggingMeal: () => _actions.isLoggingMeal,
+        ensureSignedIn: () async {
+          await _session.ensureSignedInIfNeeded();
+        },
+        getNow: _clock,
         waitForHouseholdLoaded: _session.waitForHouseholdLoaded,
         waitForDeviceBound: _session.waitForDeviceBound,
         getHousehold: () => _session.household,
@@ -495,6 +566,7 @@ class FeederViewModel extends ChangeNotifier {
         switchToLoadedHousehold: _session.switchToLoadedHousehold,
         logMealForTapDetailed: () => _actions.markPetFedDetailed(isExtraMeal: false),
         joinHousehold: _session.joinHousehold,
+        joinAsSitter: _session.joinAsSitter,
         activateSitterPersona: (banner) {
           _session.activateSitterPersona();
           _errorMessage = null;
@@ -513,11 +585,30 @@ class FeederViewModel extends ChangeNotifier {
         },
       );
 
+  void _syncWidgetAndReminders(Household household, {DateTime? now}) {
+    if (_session.isTransientDemo) return;
+    final effectiveNow = now ?? _clock();
+    _widgetSyncService.syncHouseholdState(
+      household: household,
+      activeWindow: ActiveMealWindow.forTime(
+        effectiveNow,
+        schedule: household.schedule,
+      ),
+      now: effectiveNow,
+    );
+    unawaited(
+      _mealReminderService.syncHouseholdReminders(
+        household: household,
+        now: effectiveNow,
+        memberName: _session.currentMemberName,
+      ),
+    );
+  }
+
   void _scheduleWindowTransitionTimer() {
     _windowTransitionTimer?.cancel();
     _windowTransitionTimer = null;
-    if (_isDisposed || _isWindowTimerPaused) return;
-
+    if (_isDisposed || _isWindowTimerPaused || _session.isWelcomeMode) return;
     final now = _clock();
     final window = ActiveMealWindow.forTime(now, schedule: schedule);
     final rawDelay = window.nextTransitionTime.difference(now);
@@ -539,9 +630,7 @@ class FeederViewModel extends ChangeNotifier {
       'Invalid argument(s): ',
       'Exception: ',
     ]) {
-      if (text.startsWith(prefix)) {
-        text = text.substring(prefix.length).trim();
-      }
+      if (text.startsWith(prefix)) text = text.substring(prefix.length).trim();
     }
     if (text.contains('permission-denied')) {
       return 'Permission denied — unable to save to pack cloud ($text).';
@@ -565,6 +654,7 @@ class FeederViewModel extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     _pushNotificationService?.onStatusChanged = null;
+    _accountBackup.dispose();
     _undoController.dispose();
     _actions.dispose();
     _session.dispose();

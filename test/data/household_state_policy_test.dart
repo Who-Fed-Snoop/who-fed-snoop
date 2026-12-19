@@ -520,7 +520,7 @@ void main() {
       expect(tapLogs, equals(2));
       expect(banners.last, contains('Instant Tap-to-Feed'));
 
-      await coordinator.handleUri(Uri.parse('https://whofedsnoop.com/s/SNOOP4'));
+      await coordinator.handleUri(Uri.parse('https://whofedsnoop.com/s/SNOOPSITTER1'));
       expect(banners.last, contains('Dog Sitter Guest Pass active'));
       expect(errors, isEmpty);
     });

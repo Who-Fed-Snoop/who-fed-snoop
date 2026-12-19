@@ -35,50 +35,6 @@ class FirestoreHouseholdRepository implements HouseholdRepository {
   CollectionReference<Map<String, Object?>> get _householdsRef =>
       _firestore.collection('households');
 
-  /// Ensures the default `household_snoop_01` (`joinCode: SNOOP4`) exists in Firestore
-  /// and, when [memberName] is bound, registers [memberUid] if not already present.
-  ///
-  /// Never clobbers an existing `members[memberUid]` entry on cold start.
-  Future<void> ensureDefaultHousehold({
-    required String memberUid,
-    String? memberName,
-  }) async {
-    final docRef = _householdsRef.doc(HouseholdStatePolicy.defaultHouseholdId);
-    final snap = await docRef.get();
-    final now = DateTime.now();
-    final boundMemberName = HouseholdStatePolicy.resolveBoundMemberName(memberName);
-
-    if (!snap.exists || snap.data() == null) {
-      final creator = HouseholdMember(
-        uid: memberUid,
-        name: boundMemberName ?? 'Keni',
-        joinedAt: now,
-      );
-      await docRef.set(
-        FirestoreHouseholdMapper.newHouseholdPayload(
-          joinCode: HouseholdStatePolicy.defaultJoinCode,
-          petName: HouseholdStatePolicy.defaultPetName,
-          createdAt: now,
-          schedule: const MealSchedule(),
-          creator: creator,
-        ),
-      );
-      return;
-    }
-
-    final data = snap.data()!;
-    if (HouseholdStatePolicy.shouldRegisterMemberOnColdStart(
-      rawMembers: data['members'],
-      memberUid: memberUid,
-      boundMemberName: boundMemberName,
-    )) {
-      final member = HouseholdMember(uid: memberUid, name: boundMemberName!, joinedAt: now);
-      await docRef.update(<String, Object?>{
-        'members.$memberUid': FirestoreHouseholdMapper.memberToFirestoreMap(member),
-      });
-    }
-  }
-
   @override
   Stream<Household?> watchHousehold(String householdId) {
     return _householdsRef.doc(householdId).snapshots().map((snapshot) {

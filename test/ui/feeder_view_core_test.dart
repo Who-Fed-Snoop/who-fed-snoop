@@ -113,9 +113,9 @@ void main() {
       await tester.pumpWidget(WhoFedSnoopApp(viewModel: viewModel));
       await tester.pump();
 
-      // 1. Activate Dog Sitter Guest Pass (/s/SNOOP4)
+      // 1. Activate Dog Sitter Guest Pass (/s/SNOOPSITTER1)
       await viewModel.handleIncomingUri(
-        Uri.parse('https://whofedsnoop.com/s/SNOOP4'),
+        Uri.parse('https://whofedsnoop.com/s/SNOOPSITTER1'),
       );
       await tester.pump();
 

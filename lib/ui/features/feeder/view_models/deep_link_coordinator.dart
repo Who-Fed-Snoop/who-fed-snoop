@@ -12,8 +12,11 @@ typedef DeepLinkStrategy = Future<void> Function(WhofedsnoopDeepLink route);
 class DeepLinkCoordinator {
   DeepLinkCoordinator({
     required HouseholdRepository repository,
+    HouseholdRepository Function()? getRepository,
     required bool Function() isDisposed,
     bool Function()? isLoggingMeal,
+    Future<void> Function()? ensureSignedIn,
+    DateTime Function()? getNow,
     required Future<void> Function() waitForHouseholdLoaded,
     required Future<void> Function() waitForDeviceBound,
     required Household? Function() getHousehold,
@@ -29,6 +32,10 @@ class DeepLinkCoordinator {
       required String joinCode,
       required String memberName,
     }) joinHousehold,
+    Future<Household?> Function({
+      required String sitterToken,
+      required String sitterName,
+    })? joinAsSitter,
     required void Function(String banner) activateSitterPersona,
     required void Function(String banner) showBanner,
     required void Function(Object error) reportError,
@@ -37,9 +44,11 @@ class DeepLinkCoordinator {
           logMealForTap != null || logMealForTapDetailed != null,
           'Provide either logMealForTap or logMealForTapDetailed.',
         ),
-        _repository = repository,
+        _getRepository = getRepository ?? (() => repository),
         _isDisposed = isDisposed,
         _isLoggingMeal = isLoggingMeal ?? (() => false),
+        _ensureSignedIn = ensureSignedIn,
+        _getNow = getNow ?? DateTime.now,
         _waitForHouseholdLoaded = waitForHouseholdLoaded,
         _waitForDeviceBound = waitForDeviceBound,
         _getHousehold = getHousehold,
@@ -55,6 +64,7 @@ class DeepLinkCoordinator {
               return (ok: ok, wasNewlyLogged: ok, event: null);
             }),
         _joinHousehold = joinHousehold,
+        _joinAsSitter = joinAsSitter,
         _activateSitterPersona = activateSitterPersona,
         _showBanner = showBanner,
         _reportError = reportError,
@@ -67,9 +77,11 @@ class DeepLinkCoordinator {
     };
   }
 
-  final HouseholdRepository _repository;
+  final HouseholdRepository Function() _getRepository;
   final bool Function() _isDisposed;
   final bool Function() _isLoggingMeal;
+  final Future<void> Function()? _ensureSignedIn;
+  final DateTime Function() _getNow;
   final Future<void> Function() _waitForHouseholdLoaded;
   final Future<void> Function() _waitForDeviceBound;
   final Household? Function() _getHousehold;
@@ -84,6 +96,10 @@ class DeepLinkCoordinator {
     required String joinCode,
     required String memberName,
   }) _joinHousehold;
+  final Future<Household?> Function({
+    required String sitterToken,
+    required String sitterName,
+  })? _joinAsSitter;
   final void Function(String banner) _activateSitterPersona;
   final void Function(String banner) _showBanner;
   final void Function(Object error) _reportError;
@@ -135,6 +151,8 @@ class DeepLinkCoordinator {
   }
 
   Future<void> _handleOpenHousehold(WhofedsnoopDeepLink route) async {
+    await _ensureSignedIn?.call();
+    if (_isDisposed()) return;
     await _waitForHouseholdLoaded();
     if (_isDisposed()) return;
 
@@ -146,12 +164,14 @@ class DeepLinkCoordinator {
   }
 
   Future<void> _handleNfcTag(WhofedsnoopDeepLink route) async {
+    await _ensureSignedIn?.call();
+    if (_isDisposed()) return;
     await _waitForHouseholdLoaded();
     if (_isDisposed()) return;
     await _waitForDeviceBound();
     if (_isDisposed()) return;
 
-    final lookup = await _repository.lookupNfcTag(
+    final lookup = await _getRepository().lookupNfcTag(
       tagToken: route.targetId,
       requestingUid: _getCurrentMemberUid(),
     );
@@ -193,9 +213,10 @@ class DeepLinkCoordinator {
     required String missingError,
   }) async {
     if (targetHouseholdId != _getHouseholdId()) {
-      final targetHousehold = await _repository.watchHousehold(targetHouseholdId).first;
+      final targetHousehold = await _getRepository().watchHousehold(targetHouseholdId).first;
       if (_isDisposed()) return false;
-      if (targetHousehold == null || !targetHousehold.members.containsKey(_getCurrentMemberUid())) {
+      if (targetHousehold == null ||
+          !targetHousehold.canAccess(_getCurrentMemberUid(), _getNow())) {
         if (nonMemberBanner != null) {
           _showBanner(nonMemberBanner);
         } else {
@@ -246,6 +267,8 @@ class DeepLinkCoordinator {
   }
 
   Future<void> _handleJoinHousehold(WhofedsnoopDeepLink route) async {
+    await _ensureSignedIn?.call();
+    if (_isDisposed()) return;
     await _joinHousehold(
       joinCode: route.targetId,
       memberName: _getCurrentMemberName(),
@@ -256,37 +279,31 @@ class DeepLinkCoordinator {
   }
 
   Future<void> _handleSitterGuestPass(WhofedsnoopDeepLink route) async {
+    await _ensureSignedIn?.call();
+    if (_isDisposed()) return;
     await _waitForHouseholdLoaded();
     if (_isDisposed()) return;
 
-    final normalizedCode = route.targetId.trim().toUpperCase();
-    final existing = _getHousehold();
-    final matchesActiveHousehold =
-        existing != null && existing.joinCode.toUpperCase() == normalizedCode;
-
-    var joinedOk = false;
-    Object? joinError;
-    try {
-      await _joinHousehold(
-        joinCode: route.targetId,
-        memberName: 'Dog Sitter',
-      );
-      joinedOk = true;
-    } on Object catch (e) {
-      joinError = e;
-    }
-
-    if (_isDisposed()) return;
-
-    if (joinedOk || matchesActiveHousehold) {
-      final petName = _getHousehold()?.petName ?? 'Snoop';
-      _activateSitterPersona(
-        '🦴 Dog Sitter Guest Pass active — tap below when you feed $petName!',
+    final sitterToken = route.targetId.trim();
+    Household? target;
+    final joinAsSitter = _joinAsSitter;
+    if (joinAsSitter != null) {
+      target = await joinAsSitter(
+        sitterToken: sitterToken,
+        sitterName: 'Dog Sitter',
       );
     } else {
-      _reportError(
-        joinError ?? 'Invalid Dog Sitter pass code "$normalizedCode".',
+      target = await _getRepository().joinAsSitterByToken(
+        sitterToken: sitterToken,
+        sitterUid: _getCurrentMemberUid(),
+        sitterName: 'Dog Sitter',
       );
+      if (!_isDisposed()) _switchToLoadedHousehold(target);
     }
+    if (_isDisposed() || target == null) return;
+
+    _activateSitterPersona(
+      '🦴 Dog Sitter Guest Pass active — tap below when you feed ${target.petName}!',
+    );
   }
 }
