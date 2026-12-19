@@ -275,6 +275,8 @@ flowchart LR
 - Cold-launching `whofedsnoop.com` or using *"Try Snoop Demo Mode"* mints `0` Firebase Auth UIDs; cold-restarting preserves `activeHouseholdId` and Scoop Holder; Google account linking & deletion work end-to-end.
 - Keni & Ashley running `com.whofedsnoop.app` from **Play Internal** with verified Play App Signing App Links/NFC, `android/fastlane` uploading cleanly, Web preview channel verified, and ≥12 testers opted into **Play Closed Testing**.
 
+> **Status (Phase 0 Code Complete — Pending Play Console, Auth Provider & Live Cutover):** Deferred Anonymous Auth + Welcome/Demo Mode bootstrap, `PackSessionStore`, multi-tenant `firestore.rules` + `/joinCodes/{code}` + `/sitterPasses/{sitterToken}` + `/users/{uid}` (14 Emulator tests + 7 `payloads.test.mjs` tests), Comic Pet Archetypes (`assets/art/pets/`), Snoop copy decoupling, optional Google backup/deletion UI, `com.whofedsnoop.app` Android `applicationId`, `android/Gemfile` + `android/fastlane`, and `scripts/backfill-snoop-founder.mjs` are committed (`v0.7.0+8`). `com.whofedsnoop.app` is registered in Firebase with upload keystore SHA-1/SHA-256 and `android/app/google-services.json` downloaded. Remaining manual steps before checking Phase 0 complete: enable Google Sign-In & Anonymous Auto-Cleanup in Firebase Console, open Play Console + upload first signed `.aab` for Play App Signing SHA-256 (`assetlinks.json` + Firebase + `android/fastlane`), run the founder backfill dry-run/apply and production `firestore,hosting` cutover, move Keni & Ashley to **Play Internal**, and start the ≥12-tester × 14-day **Play Closed Testing** clock.
+
 ---
 
 #### Phase 2 — Native iOS Parity, WidgetKit, CoreNFC & Web Push *(Required Before `v1.0` Public Launch)*

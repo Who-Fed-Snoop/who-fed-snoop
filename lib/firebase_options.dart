@@ -26,7 +26,7 @@ abstract final class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyCdxQCk4TF0MkGwRsWuYvGoNjCGC6HRLII',
-    appId: '1:960156022232:android:d14a58210ef15a575eeead',
+    appId: '1:960156022232:android:97cd735d15a79c935eeead',
     messagingSenderId: '960156022232',
     projectId: 'who-fed-snoop',
     storageBucket: 'who-fed-snoop.firebasestorage.app',
