@@ -71,7 +71,7 @@ class PackHqHeaderCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  'Manage the humans responsible for all 90 lbs of floof',
+                  'Manage your pack, schedule & scoop holders',
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,

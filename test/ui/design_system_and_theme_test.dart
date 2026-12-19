@@ -106,7 +106,10 @@ void main() {
         windowDate: '2026-11-08',
         windowId: 'breakfast',
       );
-      expect(classic, contains('89.9 lbs'));
+      expect(
+        classic,
+        equals('I can hear the scoop from anywhere. Is it breakfast yet?'),
+      );
     });
   });
 

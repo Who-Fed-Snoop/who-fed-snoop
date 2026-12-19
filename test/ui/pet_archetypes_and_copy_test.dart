@@ -11,8 +11,8 @@ import 'package:who_fed_snoop/ui/features/feeder/widgets/hero_status_and_feed_ca
 import 'package:who_fed_snoop/ui/features/feeder/widgets/sitter_care_notes_banner.dart';
 
 void main() {
-  group('SnoopQuoteEngine pet archetype decoupling', () {
-    test('preserves classic Snoop quotes verbatim for classic doodle', () {
+  group('SnoopQuoteEngine pet archetype decoupling & copy invariants', () {
+    test('classic Snoop uses warm, meal-aware lines without weight spam', () {
       final hungry = SnoopQuoteEngine.quoteFor(
         isFed: false,
         mood: SnoopMood.hungry,
@@ -21,7 +21,10 @@ void main() {
         windowId: 'breakfast',
         overrideIndex: 0,
       );
-      expect(hungry, contains('89.9 lbs'));
+      expect(
+        hungry,
+        equals('I can hear the scoop from anywhere. Is it breakfast yet?'),
+      );
 
       final fed = SnoopQuoteEngine.quoteFor(
         isFed: true,
@@ -32,18 +35,29 @@ void main() {
         fedByName: 'Ashley',
         overrideIndex: 0,
       );
-      expect(fed, contains('90 lbs'));
-      expect(fed, contains('Ashley'));
+      expect(fed, equals('Ashley came through. Best dinner ever.'));
 
-      final doodleMoodLine = SnoopQuoteEngine.quoteFor(
-        isFed: false,
-        mood: SnoopMood.hungry,
+      final fedSolo = SnoopQuoteEngine.quoteFor(
+        isFed: true,
+        mood: SnoopMood.fed,
         mealLabel: 'Dinner',
         windowDate: '2026-11-08',
         windowId: 'dinner',
-        overrideIndex: 3,
+        overrideIndex: 0,
       );
-      expect(doodleMoodLine.toLowerCase(), contains('doodle'));
+      expect(fedSolo, equals('Best dinner ever. Going to find a warm floor.'));
+
+      final extraDinner = SnoopQuoteEngine.quoteFor(
+        isFed: true,
+        mood: SnoopMood.fed,
+        mealLabel: 'Dinner',
+        windowDate: '2026-11-08',
+        windowId: 'dinner',
+        isExtraMeal: true,
+        overrideIndex: 0,
+      );
+      expect(extraDinner.toLowerCase(), isNot(contains('breakfast')));
+      expect(extraDinner, contains('dinner'));
     });
 
     test(
@@ -59,7 +73,7 @@ void main() {
         ];
 
         for (final (isFed, mood, isExtra, isChonk) in scenarios) {
-          for (var idx = 0; idx < 4; idx++) {
+          for (var idx = 0; idx < 6; idx++) {
             final quote = SnoopQuoteEngine.quoteFor(
               isFed: isFed,
               mood: mood,
@@ -85,7 +99,7 @@ void main() {
     );
 
     test(
-      'cats receive cheeky cat quotes with zero dog or kibble-doodle wording',
+      'cats receive deadpan cat quotes with zero dog or kibble-doodle wording',
       () {
         final scenarios = <(bool, SnoopMood, bool, bool)>[
           (false, SnoopMood.hungry, false, false),
@@ -98,7 +112,7 @@ void main() {
 
         final allQuotes = <String>[];
         for (final (isFed, mood, isExtra, isChonk) in scenarios) {
-          for (var idx = 0; idx < 4; idx++) {
+          for (var idx = 0; idx < 6; idx++) {
             final quote = SnoopQuoteEngine.quoteFor(
               isFed: isFed,
               mood: mood,
@@ -126,13 +140,103 @@ void main() {
         }
 
         expect(allQuotes.any((q) => q.contains('purr')), isTrue);
-        expect(allQuotes.any((q) => q.contains('biscuits')), isTrue);
-        expect(
-          allQuotes.any((q) => q.contains('literally never been fed')),
-          isTrue,
-        );
+        expect(allQuotes.any((q) => q.contains('biscuit')), isTrue);
+        expect(allQuotes.any((q) => q.contains('bottom of the bowl')), isTrue);
       },
     );
+
+    test('enforces copy invariants across every voice, mood, flag, meal, giver, and pool slot', () {
+      const voices = <(String, PetAvatar, bool, String)>[
+        ('classic_snoop', PetAvatar.doodle, true, 'Snoop'),
+        ('generic_dog', PetAvatar.retriever, false, 'Biscuit'),
+        ('cat', PetAvatar.cat, false, 'Mochi'),
+      ];
+      const moods = <SnoopMood>[
+        SnoopMood.hungry,
+        SnoopMood.lateNightSleepy,
+        SnoopMood.fed,
+        SnoopMood.nfcBoop,
+      ];
+      const meals = <String>['Breakfast', 'Dinner'];
+      const givers = <String?>[null, 'Ashley'];
+      final awkwardThanksPattern = RegExp(
+        r'Thanks,\s+\w+\s+for',
+        caseSensitive: false,
+      );
+      const bannedSubstrings = <String>[
+        'belly status',
+        'taste tester',
+        'my lawyer',
+        'never heard of her',
+        'doodle noises',
+        'nap time unlocked',
+        'wasting away',
+        'dream come true',
+        'pure happiness',
+      ];
+
+      for (final (voiceName, avatar, isClassic, petName) in voices) {
+        for (final mood in moods) {
+          final isFed = mood == SnoopMood.fed || mood == SnoopMood.nfcBoop;
+          for (final isExtraMeal in const <bool>[false, true]) {
+            for (final isChonkAlert in const <bool>[false, true]) {
+              for (final giver in givers) {
+                for (final mealLabel in meals) {
+                  final seen = <String>{};
+                  final forbiddenMeal = mealLabel == 'Breakfast' ? 'dinner' : 'breakfast';
+                  for (var idx = 0; idx < 6; idx++) {
+                    final quote = SnoopQuoteEngine.quoteFor(
+                      isFed: isFed,
+                      mood: mood,
+                      mealLabel: mealLabel,
+                      windowDate: '2026-11-10',
+                      windowId: mealLabel.toLowerCase(),
+                      fedByName: giver,
+                      isExtraMeal: isExtraMeal,
+                      isChonkAlert: isChonkAlert,
+                      overrideIndex: idx,
+                      petAvatar: avatar,
+                      isClassicSnoop: isClassic,
+                      petName: petName,
+                    );
+                    final ctx = '$voiceName/$mood/extra=$isExtraMeal/'
+                        'chonk=$isChonkAlert/giver=$giver/$mealLabel/$idx: $quote';
+                    final lower = quote.toLowerCase();
+
+                    expect(quote.trim(), isNotEmpty, reason: ctx);
+                    expect(quote.length, lessThanOrEqualTo(80), reason: ctx);
+                    expect(lower, isNot(contains(forbiddenMeal)), reason: ctx);
+                    expect(
+                      awkwardThanksPattern.hasMatch(quote),
+                      isFalse,
+                      reason: ctx,
+                    );
+                    expect(quote, isNot(contains('  ')), reason: ctx);
+                    expect(quote.startsWith('"'), isFalse, reason: ctx);
+                    expect(quote.endsWith('"'), isFalse, reason: ctx);
+                    expect(quote, isNot(contains('*')), reason: ctx);
+                    for (final banned in bannedSubstrings) {
+                      expect(lower, isNot(contains(banned)), reason: ctx);
+                    }
+                    if (!isClassic) {
+                      expect(lower, isNot(contains('90 lb')), reason: ctx);
+                      expect(lower, isNot(contains('90-lb')), reason: ctx);
+                      expect(lower, isNot(contains('89.9')), reason: ctx);
+                      expect(lower, isNot(contains('doodle')), reason: ctx);
+                    }
+                    expect(
+                      seen.add(quote),
+                      isTrue,
+                      reason: 'Duplicate in $ctx',
+                    );
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    });
   });
 
   group('SnoopMascotIllustration & SnoopMiniAvatar', () {
@@ -313,7 +417,10 @@ void main() {
             createdAt: now,
             members: const <String, HouseholdMember>{},
           );
-          final window = ActiveMealWindow.forTime(now, schedule: const MealSchedule());
+          final window = ActiveMealWindow.forTime(
+            now,
+            schedule: const MealSchedule(),
+          );
 
           await tester.pumpWidget(
             MaterialApp(
@@ -345,7 +452,10 @@ void main() {
           );
           expect(find.text('MOCHI • 11 LB'), findsOneWidget);
           final heroImage = tester.widget<Image>(find.byType(Image)).image;
-          expect((heroImage as AssetImage).assetName, 'assets/art/pets/cat_hungry.webp');
+          expect(
+            (heroImage as AssetImage).assetName,
+            'assets/art/pets/cat_hungry.webp',
+          );
           expect(tester.takeException(), isNull);
         },
       );

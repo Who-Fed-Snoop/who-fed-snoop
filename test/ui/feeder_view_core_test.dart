@@ -192,7 +192,7 @@ void main() {
       expect(hungryMascot.mealLabel, equals('Breakfast'));
       expect(find.text('SNOOP • 90 LB'), findsOneWidget);
       expect(
-        find.textContaining('wasting away to a mere 89.9 lbs'),
+        find.text('I can hear the scoop from anywhere. Is it breakfast yet?'),
         findsOneWidget,
       );
 
@@ -205,7 +205,7 @@ void main() {
       );
       expect(fedMascot.isFed, isTrue);
       expect(fedMascot.fedByName, equals('Keni'));
-      expect(find.textContaining('90 lbs of pure happiness!'), findsOneWidget);
+      expect(find.text('Keni came through. Best breakfast ever.'), findsOneWidget);
 
       // Open OnboardingSheet from the AppBar Pack pill and verify traits, preview & no overflow
       await tester.tap(find.text('Pack: SNOOP4'));
@@ -269,8 +269,8 @@ void main() {
         expect(mascot.compact, isFalse);
 
         // Verify speech bubble text is NOT inside a FittedBox and renders at 13.5px
-        final speechTextFinder = find.textContaining(
-          'wasting away to a mere 89.9 lbs',
+        final speechTextFinder = find.text(
+          'I can hear the scoop from anywhere. Is it breakfast yet?',
         );
         expect(speechTextFinder, findsOneWidget);
         expect(
