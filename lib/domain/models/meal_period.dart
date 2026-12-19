@@ -2,14 +2,37 @@ import 'package:flutter/foundation.dart';
 
 /// Represents standard or custom daily meal slots for Snoop (or any household pet).
 enum MealPeriod {
-  breakfast(label: 'Breakfast', emoji: '🥣', defaultHour: 4, defaultMinute: 0),
-  lunch(label: 'Lunch', emoji: '🍲', defaultHour: 12, defaultMinute: 0),
-  dinner(label: 'Dinner', emoji: '🍖', defaultHour: 14, defaultMinute: 0),
+  breakfast(
+    label: 'Breakfast',
+    emoji: '🥣',
+    defaultHour: 4,
+    defaultMinute: 0,
+    defaultReminderHour: 9,
+    defaultReminderMinute: 30,
+  ),
+  lunch(
+    label: 'Lunch',
+    emoji: '🍲',
+    defaultHour: 12,
+    defaultMinute: 0,
+    defaultReminderHour: 13,
+    defaultReminderMinute: 30,
+  ),
+  dinner(
+    label: 'Dinner',
+    emoji: '🍖',
+    defaultHour: 14,
+    defaultMinute: 0,
+    defaultReminderHour: 19,
+    defaultReminderMinute: 30,
+  ),
   lateSnack(
     label: 'Late Snack',
     emoji: '🌙',
     defaultHour: 20,
     defaultMinute: 30,
+    defaultReminderHour: 22,
+    defaultReminderMinute: 0,
   ),
   custom(label: 'Meal', emoji: '🐾', defaultHour: 12, defaultMinute: 0);
 
@@ -18,12 +41,16 @@ enum MealPeriod {
     required this.emoji,
     required this.defaultHour,
     required this.defaultMinute,
+    this.defaultReminderHour,
+    this.defaultReminderMinute,
   });
 
   final String label;
   final String emoji;
   final int defaultHour;
   final int defaultMinute;
+  final int? defaultReminderHour;
+  final int? defaultReminderMinute;
 
   static MealPeriod fromString(String value) {
     final normalized = value.trim();
@@ -48,6 +75,9 @@ class MealWindowConfig {
     required this.startHour,
     this.startMinute = 0,
     this.enabled = true,
+    this.reminderEnabled = false,
+    this.reminderHour,
+    this.reminderMinute,
   });
 
   /// Stable identifier (e.g. `'breakfast'`, `'lunch'`, `'dinner'`, `'lateSnack'`, `'custom_1'`).
@@ -71,8 +101,24 @@ class MealWindowConfig {
   /// Whether this window is active in the daily cycle.
   final bool enabled;
 
+  /// Whether local missed-meal cutoff notifications are enabled for this window.
+  final bool reminderEnabled;
+
+  /// Local 24-hour clock hour (`0..23`) for the cutoff reminder, when configured.
+  final int? reminderHour;
+
+  /// Local clock minute (`0..59`) for the cutoff reminder, when configured.
+  final int? reminderMinute;
+
   /// Minutes elapsed since local `00:00` (`0..1439`).
   int get startMinutesOfDay => startHour * 60 + startMinute;
+
+  /// Cutoff reminder minutes elapsed since local `00:00` (`0..1439`), or `null` when unset.
+  int? get reminderMinutesOfDay =>
+      reminderHour == null ? null : reminderHour! * 60 + (reminderMinute ?? 0);
+
+  /// True when the window is enabled, reminders are turned on, and a cutoff hour is set.
+  bool get hasActiveReminder => enabled && reminderEnabled && reminderHour != null;
 
   /// Creates a preset [MealWindowConfig] from a standard [MealPeriod].
   factory MealWindowConfig.fromPreset(
@@ -80,6 +126,9 @@ class MealWindowConfig {
     int? startHour,
     int? startMinute,
     bool enabled = true,
+    bool reminderEnabled = false,
+    int? reminderHour,
+    int? reminderMinute,
   }) {
     return MealWindowConfig(
       id: period.name,
@@ -89,6 +138,9 @@ class MealWindowConfig {
       startHour: startHour ?? period.defaultHour,
       startMinute: startMinute ?? period.defaultMinute,
       enabled: enabled,
+      reminderEnabled: reminderEnabled,
+      reminderHour: reminderHour,
+      reminderMinute: reminderMinute,
     );
   }
 
@@ -100,6 +152,10 @@ class MealWindowConfig {
     int? startHour,
     int? startMinute,
     bool? enabled,
+    bool? reminderEnabled,
+    int? reminderHour,
+    int? reminderMinute,
+    bool clearReminderTime = false,
   }) {
     return MealWindowConfig(
       id: id ?? this.id,
@@ -109,18 +165,28 @@ class MealWindowConfig {
       startHour: startHour ?? this.startHour,
       startMinute: startMinute ?? this.startMinute,
       enabled: enabled ?? this.enabled,
+      reminderEnabled: reminderEnabled ?? this.reminderEnabled,
+      reminderHour: clearReminderTime ? null : (reminderHour ?? this.reminderHour),
+      reminderMinute: clearReminderTime ? null : (reminderMinute ?? this.reminderMinute),
     );
   }
 
-  Map<String, Object?> toJson() => <String, Object?>{
-        'id': id.trim(),
-        'period': period.name,
-        'label': label.trim(),
-        'emoji': emoji.trim(),
-        'startHour': startHour,
-        'startMinute': startMinute,
-        'enabled': enabled,
-      };
+  Map<String, Object?> toJson({bool includeReminder = true}) {
+    final hasAnyReminder =
+        includeReminder && (reminderEnabled || reminderHour != null || reminderMinute != null);
+    return <String, Object?>{
+      'id': id.trim(),
+      'period': period.name,
+      'label': label.trim(),
+      'emoji': emoji.trim(),
+      'startHour': startHour,
+      'startMinute': startMinute,
+      'enabled': enabled,
+      if (hasAnyReminder) 'reminderEnabled': reminderEnabled,
+      if (hasAnyReminder && reminderHour != null) 'reminderHour': reminderHour,
+      if (hasAnyReminder && reminderMinute != null) 'reminderMinute': reminderMinute,
+    };
+  }
 
   factory MealWindowConfig.fromJson(Map<String, Object?> json) {
     final rawPeriod = (json['period'] as String?) ?? (json['id'] as String?) ?? 'breakfast';
@@ -140,6 +206,9 @@ class MealWindowConfig {
       startHour: (json['startHour'] as num?)?.toInt() ?? period.defaultHour,
       startMinute: (json['startMinute'] as num?)?.toInt() ?? 0,
       enabled: (json['enabled'] as bool?) ?? true,
+      reminderEnabled: (json['reminderEnabled'] as bool?) ?? false,
+      reminderHour: (json['reminderHour'] as num?)?.toInt(),
+      reminderMinute: (json['reminderMinute'] as num?)?.toInt(),
     );
   }
 
@@ -153,8 +222,22 @@ class MealWindowConfig {
           emoji == other.emoji &&
           startHour == other.startHour &&
           startMinute == other.startMinute &&
-          enabled == other.enabled;
+          enabled == other.enabled &&
+          reminderEnabled == other.reminderEnabled &&
+          reminderHour == other.reminderHour &&
+          reminderMinute == other.reminderMinute;
 
   @override
-  int get hashCode => Object.hash(id, period, label, emoji, startHour, startMinute, enabled);
+  int get hashCode => Object.hash(
+        id,
+        period,
+        label,
+        emoji,
+        startHour,
+        startMinute,
+        enabled,
+        reminderEnabled,
+        reminderHour,
+        reminderMinute,
+      );
 }

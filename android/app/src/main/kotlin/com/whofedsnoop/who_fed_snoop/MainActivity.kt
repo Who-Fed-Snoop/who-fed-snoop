@@ -107,6 +107,24 @@ class MainActivity : FlutterActivity() {
                     WhoFedSnoopWidgetProvider.updateAllWidgets(applicationContext)
                     result.success(true)
                 }
+                "syncMealReminders" -> {
+                    val existing = MealReminderPrefsStore.read(applicationContext)
+                    val rawKeys = call.argument<List<*>>("fedWindowKeys").orEmpty()
+                    val fedKeys = rawKeys.mapNotNull { it as? String }.toSet()
+                    val reminderState = MealReminderState(
+                        householdId = call.argument<String>("householdId") ?: existing.householdId,
+                        petName = call.argument<String>("petName") ?: existing.petName,
+                        memberName = call.argument<String>("memberName") ?: existing.memberName,
+                        scheduleJson = call.argument<String>("scheduleJson") ?: existing.scheduleJson,
+                        fedWindowKeys = fedKeys,
+                        scheduledWindowIds = existing.scheduledWindowIds,
+                        remindersEnabledOnDevice =
+                            call.argument<Boolean>("remindersEnabledOnDevice") ?: true,
+                        useEmulator = call.argument<Boolean>("useEmulator") ?: false
+                    )
+                    MealReminderScheduler.syncFromFlutter(applicationContext, reminderState)
+                    result.success(true)
+                }
                 "getInitialDeepLink" -> {
                     val link = initialDeepLink
                     initialDeepLink = null

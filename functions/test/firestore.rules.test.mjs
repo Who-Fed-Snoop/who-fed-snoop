@@ -463,3 +463,101 @@ test("nfcTags/{tagToken} enforces token format, private other-pack isolation, un
   await assertFails(deleteDoc(doc(strangerDb, "nfcTags/SNOOPTAG01")));
   await assertSucceeds(deleteDoc(doc(keniDb, "nfcTags/SNOOPTAG01")));
 });
+
+test("schedule.reminders accepts optional missed-meal reminder entries across 6 windows and rejects invalid bounds or extra keys", async () => {
+  const keniDb = testEnv.authenticatedContext(KENI_UID).firestore();
+  const baseSchedule = {
+    breakfastStartHour: 4,
+    dinnerStartHour: 14,
+    windows: [
+      {
+        id: "breakfast",
+        period: "breakfast",
+        label: "Breakfast",
+        emoji: "🥣",
+        startHour: 4,
+        startMinute: 0,
+        enabled: true,
+      },
+      {
+        id: "dinner",
+        period: "dinner",
+        label: "Dinner",
+        emoji: "🍖",
+        startHour: 14,
+        startMinute: 0,
+        enabled: true,
+      },
+    ],
+    reminders: {
+      breakfast: { enabled: true, hour: 9, minute: 30 },
+    },
+  };
+
+  await assertSucceeds(
+    updateDoc(doc(keniDb, `households/${HOUSEHOLD_ID}`), { schedule: baseSchedule })
+  );
+
+  // All 6 windows populated with all 6 sibling reminder entries simultaneously must stay under CEL limits.
+  const sixBase = buildSixWindowSchedule();
+  const sixReminders = {};
+  sixBase.windows.forEach((w, idx) => {
+    sixReminders[w.id] = {
+      enabled: true,
+      hour: (w.startHour + 1) % 24,
+      minute: idx * 5,
+    };
+  });
+  const sixReminderSchedule = {
+    ...sixBase,
+    reminders: sixReminders,
+  };
+  await assertSucceeds(
+    updateDoc(doc(keniDb, `households/${HOUSEHOLD_ID}`), { schedule: sixReminderSchedule })
+  );
+
+  // Unknown key inside schedule.windows remains rejected.
+  await assertFails(
+    updateDoc(doc(keniDb, `households/${HOUSEHOLD_ID}`), {
+      schedule: {
+        ...baseSchedule,
+        windows: [
+          { ...baseSchedule.windows[0], reminderSound: "bark" },
+          baseSchedule.windows[1],
+        ],
+      },
+    })
+  );
+
+  // Out-of-range hour (24), negative hour, out-of-range minute (60), wrong type, unknown key, and >6 entries must fail.
+  for (const invalidEntry of [
+    { enabled: true, hour: 24, minute: 0 },
+    { enabled: true, hour: -1, minute: 0 },
+    { enabled: true, hour: 9, minute: 60 },
+    { enabled: "yes", hour: 9, minute: 30 },
+    { enabled: true, hour: 9, minute: 30, sound: "bark" },
+  ]) {
+    await assertFails(
+      updateDoc(doc(keniDb, `households/${HOUSEHOLD_ID}`), {
+        schedule: {
+          ...baseSchedule,
+          reminders: {
+            breakfast: invalidEntry,
+          },
+        },
+      })
+    );
+  }
+
+  await assertFails(
+    updateDoc(doc(keniDb, `households/${HOUSEHOLD_ID}`), {
+      schedule: {
+        ...sixReminderSchedule,
+        reminders: {
+          ...sixReminders,
+          w7: { enabled: true, hour: 23, minute: 0 },
+        },
+      },
+    })
+  );
+});

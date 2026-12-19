@@ -17,6 +17,21 @@ class FcmWidgetSyncReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val widgetSyncFlag = intent.getStringExtra(EXTRA_WIDGET_SYNC)
         val incomingHouseholdId = intent.getStringExtra(EXTRA_HOUSEHOLD_ID)
+        val kind = intent.getStringExtra(EXTRA_KIND)
+        val windowId = intent.getStringExtra(EXTRA_WINDOW_ID)
+        val windowDate = intent.getStringExtra(EXTRA_WINDOW_DATE)
+        val isExtraMeal = intent.getStringExtra(EXTRA_IS_EXTRA_MEAL)
+
+        // Update local missed-meal reminders unconditionally (0 reads, even with 0 widgets).
+        MealReminderScheduler.handleFcmMealEvent(
+            context = context,
+            kind = kind,
+            incomingHouseholdId = incomingHouseholdId,
+            windowId = windowId,
+            windowDate = windowDate,
+            isExtraMeal = isExtraMeal
+        )
+
         val manager = AppWidgetManager.getInstance(context)
         val widgetIds = manager.getAppWidgetIds(
             ComponentName(context, WhoFedSnoopWidgetProvider::class.java)
@@ -37,6 +52,10 @@ class FcmWidgetSyncReceiver : BroadcastReceiver() {
     companion object {
         const val EXTRA_WIDGET_SYNC = "widgetSync"
         const val EXTRA_HOUSEHOLD_ID = "householdId"
+        const val EXTRA_KIND = "kind"
+        const val EXTRA_WINDOW_ID = "windowId"
+        const val EXTRA_WINDOW_DATE = "windowDate"
+        const val EXTRA_IS_EXTRA_MEAL = "isExtraMeal"
 
         internal fun shouldTriggerWidgetSync(
             widgetSyncFlag: String?,

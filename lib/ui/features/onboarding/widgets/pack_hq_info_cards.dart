@@ -41,6 +41,7 @@ class ScheduleAndTreatGoalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.snoopPalette;
+    final activeReminderCount = schedule.enabledWindows.where((w) => w.hasActiveReminder).length;
     return Material(
       key: cardKey,
       color: Colors.transparent,
@@ -82,25 +83,54 @@ class ScheduleAndTreatGoalCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: palette.comicPillDecoration(
-                        color: palette.hungrySurface,
-                        borderWidth: 1.5,
-                      ),
-                      child: Text(
-                        '🦴 $dailyTreatLimit treats/day',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: palette.inkPrimary,
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: <Widget>[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: palette.comicPillDecoration(
+                            color: palette.hungrySurface,
+                            borderWidth: 1.5,
+                          ),
+                          child: Text(
+                            '🦴 $dailyTreatLimit treats/day',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: palette.inkPrimary,
+                            ),
+                          ),
                         ),
-                      ),
+                        if (activeReminderCount > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: palette.comicPillDecoration(
+                              color: palette.fedSurface,
+                              borderColor: palette.fedPrimary,
+                              borderWidth: 1.5,
+                            ),
+                            child: Text(
+                              '⏰ $activeReminderCount '
+                              'reminder${activeReminderCount == 1 ? '' : 's'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: palette.inkPrimary,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                 ),

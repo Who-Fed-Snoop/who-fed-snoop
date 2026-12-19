@@ -89,13 +89,16 @@ class CyclePreviewCard extends StatelessWidget {
     final current = enabledWindows[index];
     final next = enabledWindows[(index + 1) % enabledWindows.length];
     final startStr = formatMinutesOfDay(current.startMinutesOfDay);
+    final reminderTag = current.hasActiveReminder
+        ? ' · ⏰ ${formatMinutesOfDay(current.reminderMinutesOfDay!)}'
+        : '';
     if (enabledWindows.length == 1) {
-      return '${current.emoji} ${current.label}: $startStr – $startStr (24h)';
+      return '${current.emoji} ${current.label}: $startStr – $startStr (24h)$reminderTag';
     }
     final endMinute = (next.startMinutesOfDay - 1 + 1440) % 1440;
     final endStr = formatMinutesOfDay(endMinute);
     final wraps = index == enabledWindows.length - 1 && next.startMinutesOfDay > 0;
     final wrapTag = wraps ? ' (next morning)' : '';
-    return '${current.emoji} ${current.label}: $startStr – $endStr$wrapTag';
+    return '${current.emoji} ${current.label}: $startStr – $endStr$wrapTag$reminderTag';
   }
 }

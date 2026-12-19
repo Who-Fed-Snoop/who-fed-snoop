@@ -302,5 +302,143 @@ void main() {
         await tester.pumpAndSettle();
       },
     );
+
+    testWidgets(
+      'supports per-window cutoff reminders, span conflict validation, and 360x640 Light & Dark layout safety',
+      (WidgetTester tester) async {
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        MealSchedule? savedSchedule;
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: ThemeMode.dark,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Center(
+                  child: FilledButton(
+                    onPressed: () {
+                      showModalBottomSheet<bool>(
+                        context: context,
+                        isScrollControlled: true,
+                        backgroundColor: Colors.transparent,
+                        builder: (_) => HouseholdSettingsSheet(
+                          petName: 'Snoop',
+                          initialSchedule: const MealSchedule(),
+                          initialDailyTreatLimit: 4,
+                          onSave: (schedule, _) async {
+                            savedSchedule = schedule;
+                            return true;
+                          },
+                        ),
+                      );
+                    },
+                    child: const Text('Open Reminder Settings'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open Reminder Settings'));
+        await tester.pumpAndSettle();
+
+        // 1-tap enable Breakfast reminder -> fills smart default (9:30 AM)
+        final addBreakfastReminder =
+            find.byKey(HouseholdSettingsSheet.windowReminderAddKey('breakfast'));
+        await tester.ensureVisible(addBreakfastReminder);
+        await tester.tap(addBreakfastReminder);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Remind if unfed by 9:30 AM'), findsOneWidget);
+        expect(find.textContaining('⏰ 9:30 AM'), findsOneWidget);
+
+        // Open reminder time picker and confirm
+        final breakfastRemTime =
+            find.byKey(HouseholdSettingsSheet.windowReminderTimeKey('breakfast'));
+        await tester.ensureVisible(breakfastRemTime);
+        await tester.tap(breakfastRemTime);
+        await tester.pumpAndSettle();
+        expect(find.byType(TimePickerDialog), findsOneWidget);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+
+        // Enable Dinner reminder (7:30 PM), then turn it back off via clear button
+        final addDinnerReminder = find.byKey(HouseholdSettingsSheet.windowReminderAddKey('dinner'));
+        await tester.ensureVisible(addDinnerReminder);
+        await tester.tap(addDinnerReminder);
+        await tester.pumpAndSettle();
+        expect(find.text('Remind if unfed by 7:30 PM'), findsOneWidget);
+
+        final clearDinnerReminder =
+            find.byKey(HouseholdSettingsSheet.windowReminderClearKey('dinner'));
+        await tester.ensureVisible(clearDinnerReminder);
+        await tester.tap(clearDinnerReminder);
+        await tester.pumpAndSettle();
+        expect(find.text('Remind if unfed by 7:30 PM'), findsNothing);
+
+        final saveBtn = find.byKey(HouseholdSettingsSheet.saveButtonKey);
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+
+        expect(savedSchedule, isNotNull);
+        expect(savedSchedule!.allWindows[0].hasActiveReminder, isTrue);
+        expect(savedSchedule!.allWindows[0].reminderHour, equals(9));
+        expect(savedSchedule!.allWindows[0].reminderMinute, equals(30));
+        expect(savedSchedule!.allWindows[1].hasActiveReminder, isFalse);
+
+        // Span conflict validation: 12:30 PM reminder on Breakfast conflicts once Lunch (12:00 PM) is added
+        tester.view.physicalSize = const Size(360, 800);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: HouseholdSettingsSheet(
+                petName: 'Snoop',
+                initialSchedule: MealSchedule.fromWindows(const <MealWindowConfig>[
+                  MealWindowConfig(
+                    id: 'breakfast',
+                    period: MealPeriod.breakfast,
+                    label: 'Breakfast',
+                    emoji: '🥣',
+                    startHour: 4,
+                    reminderEnabled: true,
+                    reminderHour: 12,
+                    reminderMinute: 30,
+                  ),
+                  MealWindowConfig(
+                    id: 'dinner',
+                    period: MealPeriod.dinner,
+                    label: 'Dinner',
+                    emoji: '🍖',
+                    startHour: 14,
+                  ),
+                ]),
+                initialDailyTreatLimit: 4,
+                onSave: (_, __) async => true,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final lunchChip = find.byKey(HouseholdSettingsSheet.presetAddChipKey(MealPeriod.lunch));
+        await tester.ensureVisible(lunchChip);
+        await tester.tap(lunchChip);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(HouseholdSettingsSheet.validationErrorKey), findsOneWidget);
+        expect(find.textContaining('must fall inside its active window'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

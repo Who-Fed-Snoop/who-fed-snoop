@@ -25,6 +25,10 @@ rules_version = '2';
 //              - startHour: int (required, 0..23)
 //              - startMinute: int (optional/nullable, 0..59)
 //              - enabled: bool (optional/nullable)
+//          - reminders: map (optional/nullable, 0..6 entries keyed by windowId):
+//              - enabled: bool (required)
+//              - hour: int (required, 0..23)
+//              - minute: int (required, 0..59)
 //      - members: map (required, 1..50 entries, keyed by user UID) - Household members map:
 //          - name: string (required, 1..50 chars)
 //          - fcmToken: string (optional/nullable, max 512 chars)
@@ -172,12 +176,14 @@ service cloud.firestore {
       return w is map &&
              w.keys().hasOnly(['id', 'period', 'label', 'emoji', 'startHour', 'startMinute', 'enabled']) &&
              w.id.matches('^.{1,32}$') &&
-             (w.get('period', null) == null || w.period.matches('^.{1,32}$')) &&
+             w.get('period', 'x').matches('^.{1,32}$') &&
              w.label.matches('^.{1,24}$') &&
              w.emoji.matches('^.{1,8}$') &&
-             w.startHour is int && w.startHour >= 0 && w.startHour <= 23 &&
-             (w.get('startMinute', null) == null || (w.startMinute is int && w.startMinute >= 0 && w.startMinute <= 59)) &&
-             (w.get('enabled', null) == null || w.enabled is bool);
+             w.startHour is int &&
+             w.get('startMinute', 0) is int &&
+             (string(w.startHour) + ':' + string(w.get('startMinute', 0)))
+               .matches('^([0-9]|1[0-9]|2[0-3]):([0-9]|[1-5][0-9])$') &&
+             w.get('enabled', true) is bool;
     }
 
     // Validate 1..6 elements of schedule.windows within CEL limits (no loops in CEL)
@@ -197,10 +203,32 @@ service cloud.firestore {
       return windows is list && isValidWindowListItems(windows, windows.size());
     }
 
+    // Validate a single reminder entry inside schedule.reminders[windowId]
+    function isValidReminderEntry(e) {
+      return e is map &&
+             e.keys().hasOnly(['enabled', 'hour', 'minute']) &&
+             e.enabled is bool &&
+             e.hour is int && e.hour >= 0 && e.hour <= 23 &&
+             e.minute is int && e.minute >= 0 && e.minute <= 59;
+    }
+
+    // Validate bounded schedule.reminders map entries without exhausting CEL expression caps
+    function isValidScheduleRemindersMap(vs, n) {
+      return n <= 6 &&
+             (n == 0 ||
+              (isValidReminderEntry(vs[0]) &&
+               (n == 1 || isValidReminderEntry(vs[n - 1]))));
+    }
+
+    // Validate optional/nullable schedule.reminders map
+    function isValidScheduleReminders(r) {
+      return r is map && isValidScheduleRemindersMap(r.values(), r.size());
+    }
+
     // Validate the schedule sub-map inside a household document
     function isValidSchedule(schedule) {
       return schedule is map &&
-             schedule.keys().hasOnly(['breakfastStartHour', 'dinnerStartHour', 'windows']) &&
+             schedule.keys().hasOnly(['breakfastStartHour', 'dinnerStartHour', 'windows', 'reminders']) &&
              schedule.breakfastStartHour is int &&
              schedule.breakfastStartHour >= 0 &&
              schedule.breakfastStartHour <= 23 &&
@@ -208,7 +236,9 @@ service cloud.firestore {
              schedule.dinnerStartHour >= 0 &&
              schedule.dinnerStartHour <= 23 &&
              (schedule.get('windows', null) == null ||
-              isValidWindowList(schedule.windows));
+              isValidWindowList(schedule.windows)) &&
+             (schedule.get('reminders', null) == null ||
+              isValidScheduleReminders(schedule.reminders));
     }
 
     // Validate fields of a household member entry

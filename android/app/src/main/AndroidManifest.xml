@@ -61,19 +61,32 @@
                 android:resource="@xml/who_fed_snoop_widget_info" />
         </receiver>
 
-        <!-- Re-arm Home Widget window-cutoff alarm after device reboot or app update -->
+        <!-- Re-arm missed-meal reminders & Home Widget window alarms on reboot/update/clock change -->
         <receiver
             android:name=".WidgetBootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
             </intent-filter>
         </receiver>
-        <!-- Default high-priority notification channel for FCM partner meal/Undo pushes -->
+        <!-- Local missed-meal cutoff notification receiver (0 Firestore reads) -->
+        <receiver
+            android:name=".MealReminderAlarmReceiver"
+            android:exported="false" />
+        <!-- Lock-screen [I Fed Snoop] notification action handler -->
+        <receiver
+            android:name=".MealReminderActionReceiver"
+            android:exported="false" />
+        <!-- Default high-priority notification channel & icon for FCM / reminder pushes -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="snoop_feedings_high" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_snoop" />
 
         <!-- Refresh Home Screen Widget immediately on background FCM push data -->
         <receiver

@@ -55,17 +55,13 @@ object WidgetFirestoreSync {
     }
 
     fun syncNow(context: Context): SyncOutcome {
-        if (!ensureFirebaseInitialized(context)) {
+        val cached = WidgetPrefsStore.read(context)
+        if (!ensureFirebaseAndConfigure(context, cached.useEmulator)) {
             return SyncOutcome.SKIPPED_FIREBASE_UNINITIALIZED
         }
 
-        val cached = WidgetPrefsStore.read(context)
         val auth = FirebaseAuth.getInstance()
         val firestore = FirebaseFirestore.getInstance()
-
-        if (cached.useEmulator && !emulatorConfigured) {
-            configureEmulators(auth, firestore)
-        }
 
         // Cold-install / deferred-auth guard: never mint anonymous accounts from the background.
         if (auth.currentUser == null) {
@@ -89,6 +85,8 @@ object WidgetFirestoreSync {
             nowEpochMs = nowMs
         )
         val schedule = MealSchedule.fromMap(data["schedule"] as? Map<*, *>)
+        val scheduleJson = schedule.toJsonString()
+        val fedKeys = collectFedWindowKeys(data)
 
         val updatedSnapshot = cached.copy(
             petName = resolved.petName,
@@ -102,7 +100,7 @@ object WidgetFirestoreSync {
             nextTransitionEpochMs = resolved.nextTransitionEpochMs,
             nextWindowLabel = resolved.nextWindowLabel,
             nextWindowEmoji = resolved.nextWindowEmoji,
-            scheduleJson = schedule.toJsonString(),
+            scheduleJson = scheduleJson,
             dailyTreatLimit = resolved.dailyTreatLimit,
             todayTreatCount = resolved.todayTreatCount,
             treatLogicalDate = resolved.windowDate,
@@ -112,7 +110,52 @@ object WidgetFirestoreSync {
         WidgetPrefsStore.write(context, updatedSnapshot)
         WhoFedSnoopWidgetProvider.renderAllWidgetsFromPrefs(context)
         WidgetAlarmScheduler.scheduleWindowCutoff(context, resolved.nextTransitionEpochMs)
+        MealReminderScheduler.syncFromHouseholdData(
+            context = context,
+            householdId = cached.householdId,
+            petName = resolved.petName,
+            scheduleJson = scheduleJson,
+            fedWindowKeys = fedKeys
+        )
         return SyncOutcome.UPDATED
+    }
+
+    internal fun ensureFirebaseAndConfigure(context: Context, useEmulator: Boolean): Boolean {
+        if (!ensureFirebaseInitialized(context)) {
+            return false
+        }
+        if (useEmulator && !emulatorConfigured) {
+            configureEmulators(FirebaseAuth.getInstance(), FirebaseFirestore.getInstance())
+        }
+        return true
+    }
+
+    internal fun collectFedWindowKeys(data: Map<String, Any?>): Set<String> {
+        val keys = mutableSetOf<String>()
+        val rawTodayMeals = data["todayMeals"] as? Map<*, *>
+        if (rawTodayMeals != null) {
+            for ((k, v) in rawTodayMeals) {
+                val map = v as? Map<*, *> ?: continue
+                val isExtra = (map["isExtraMeal"] as? Boolean) ?: false
+                if (!isExtra) {
+                    val record = parseFeeding(map, fallbackId = (k as? String) ?: "", fallbackMs = 0L)
+                    if (record.windowDate.isNotEmpty() && record.effectiveWindowId.isNotEmpty()) {
+                        keys.add("${record.windowDate}_${record.effectiveWindowId}")
+                    }
+                }
+            }
+        }
+        val rawLast = data["lastFeeding"] as? Map<*, *>
+        if (rawLast != null) {
+            val isExtra = (rawLast["isExtraMeal"] as? Boolean) ?: false
+            if (!isExtra) {
+                val record = parseFeeding(rawLast, fallbackId = "", fallbackMs = 0L)
+                if (record.windowDate.isNotEmpty() && record.effectiveWindowId.isNotEmpty()) {
+                    keys.add("${record.windowDate}_${record.effectiveWindowId}")
+                }
+            }
+        }
+        return keys
     }
 
     private fun ensureFirebaseInitialized(context: Context): Boolean {
@@ -213,7 +256,7 @@ object WidgetFirestoreSync {
         )
     }
 
-    private fun parseTimestampEpochMs(raw: Any?, fallbackMs: Long): Long = when (raw) {
+    internal fun parseTimestampEpochMs(raw: Any?, fallbackMs: Long): Long = when (raw) {
         is Timestamp -> raw.toDate().time
         is Date -> raw.time
         is Number -> raw.toLong()

@@ -319,4 +319,64 @@ void main() {
       expect(find.textContaining('Copied Partner Invite Link!'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Pack HQ displays active reminder pill count and toggles device missed-meal reminders without altering schedule at 360x640',
+    (WidgetTester tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+
+      final viewModel = createOnboardingTestViewModel();
+      addTearDown(viewModel.dispose);
+
+      await mountAndOpenOnboarding(tester, viewModel);
+
+      final updated = await viewModel.updateHouseholdSettings(
+        schedule: MealSchedule.fromWindows(const <MealWindowConfig>[
+          MealWindowConfig(
+            id: 'breakfast',
+            period: MealPeriod.breakfast,
+            label: 'Breakfast',
+            emoji: '🥣',
+            startHour: 4,
+            reminderEnabled: true,
+            reminderHour: 9,
+            reminderMinute: 30,
+          ),
+          MealWindowConfig(
+            id: 'dinner',
+            period: MealPeriod.dinner,
+            label: 'Dinner',
+            emoji: '🍖',
+            startHour: 14,
+            reminderEnabled: true,
+            reminderHour: 19,
+            reminderMinute: 30,
+          ),
+        ]),
+      );
+      expect(updated, isTrue);
+      viewModel.cancelWindowTransitionTimer();
+      await tester.pumpAndSettle();
+
+      expect(find.text('⏰ 2 reminders'), findsOneWidget);
+
+      final reminderToggle = find.byKey(PackHqNotificationsCard.missedMealRemindersToggleKey);
+      await tester.ensureVisible(reminderToggle);
+      await tester.pumpAndSettle();
+
+      expect(viewModel.missedMealRemindersEnabled, isTrue);
+      await tester.tap(reminderToggle);
+      await tester.pumpAndSettle();
+
+      expect(viewModel.missedMealRemindersEnabled, isFalse);
+      expect(find.text('Paused on this phone only (pack schedule unchanged)'), findsOneWidget);
+      expect(viewModel.schedule.enabledWindows.every((w) => w.hasActiveReminder), isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

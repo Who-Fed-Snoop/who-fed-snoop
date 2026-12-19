@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../../../data/repositories/household_repository.dart';
+import '../../../../data/services/meal_reminder_service.dart';
 import '../../../../data/services/nfc_tag_writer_service.dart';
 import '../../../../data/services/push_notification_service.dart';
 import '../../../../data/services/scoop_holder_store.dart';
@@ -33,6 +34,7 @@ class FeederViewModel extends ChangeNotifier {
     required WidgetSyncService widgetSyncService,
     ScoopHolderStore? scoopHolderStore,
     PushNotificationService? pushNotificationService,
+    MealReminderService? mealReminderService,
     NfcTagWriterService? nfcTagWriterService,
     String initialHouseholdId = InMemoryHouseholdRepository.defaultHouseholdId,
     String initialMemberUid = InMemoryHouseholdRepository.keniUid,
@@ -41,6 +43,7 @@ class FeederViewModel extends ChangeNotifier {
   })  : _clock = clock ?? DateTime.now,
         _widgetSyncService = widgetSyncService,
         _pushNotificationService = pushNotificationService,
+        _mealReminderService = mealReminderService ?? MealReminderService(),
         _repository = repository,
         _nfcTagWriterService = nfcTagWriterService ?? NfcTagWriterService(repository: repository) {
     _pushNotificationService?.onStatusChanged = _notifyIfActive;
@@ -58,7 +61,7 @@ class FeederViewModel extends ChangeNotifier {
       onPartnerBanner: (banner) => _partnerNotificationBanner = banner,
       onError: _captureError,
       onHouseholdUpdated: (household, {required bool rescheduleTimer}) {
-        _syncWidget(household);
+        _syncWidgetAndReminders(household);
         if (rescheduleTimer) _scheduleWindowTransitionTimer();
       },
       onActiveSessionChanged: (householdId, memberUid) {
@@ -90,6 +93,7 @@ class FeederViewModel extends ChangeNotifier {
   final DateTime Function() _clock;
   final WidgetSyncService _widgetSyncService;
   final PushNotificationService? _pushNotificationService;
+  final MealReminderService _mealReminderService;
   final HouseholdRepository _repository;
   final NfcTagWriterService _nfcTagWriterService;
   final PartnerActivityDetector _partnerDetector = PartnerActivityDetector();
@@ -117,6 +121,9 @@ class FeederViewModel extends ChangeNotifier {
   bool get supportsPushNotifications => _pushNotificationService?.isSupportedPlatform ?? false;
   bool get pushPermissionGranted => _pushNotificationService?.isPermissionGranted ?? false;
   bool get treatAlertsEnabled => _pushNotificationService?.treatAlertsEnabled ?? false;
+  bool get supportsMissedMealReminders => _mealReminderService.isSupportedPlatform;
+  bool get missedMealRemindersEnabled => _mealReminderService.missedMealRemindersEnabled;
+  List<MealReminderOccurrence> get plannedReminders => _mealReminderService.latestPlannedReminders;
   NfcTagWriterService get nfcTagWriter => _nfcTagWriterService;
   String? get pendingUnclaimedTagToken => _pendingUnclaimedTagToken;
   bool get isClaimingNfcTag => _isClaimingNfcTag;
@@ -207,6 +214,21 @@ class FeederViewModel extends ChangeNotifier {
     _notifyIfActive();
   }
 
+  /// Enables or mutes local missed-meal cutoff alerts on this device only.
+  Future<void> setMissedMealRemindersEnabled(bool enabled) async {
+    await _mealReminderService.setMissedMealRemindersEnabled(enabled);
+    _notifyIfActive();
+    final currentHousehold = household;
+    if (currentHousehold != null) {
+      await _mealReminderService.syncHouseholdReminders(
+        household: currentHousehold,
+        now: _clock(),
+        memberName: _session.currentMemberName,
+      );
+      _notifyIfActive();
+    }
+  }
+
   /// Requests OS notification permission and registers this device for partner push alerts.
   Future<bool> requestPushPermission() async {
     final granted = await _pushNotificationService?.requestNotificationPermission() ?? false;
@@ -266,13 +288,23 @@ class FeederViewModel extends ChangeNotifier {
     int? dailyTreatLimit,
     String? petName,
     bool rethrowOnError = false,
-  }) =>
-      _actions.updateHouseholdSettings(
-        schedule: schedule,
-        dailyTreatLimit: dailyTreatLimit,
-        petName: petName,
-        rethrowOnError: rethrowOnError,
-      );
+  }) async {
+    final saved = await _actions.updateHouseholdSettings(
+      schedule: schedule,
+      dailyTreatLimit: dailyTreatLimit,
+      petName: petName,
+      rethrowOnError: rethrowOnError,
+    );
+    if (saved &&
+        !_isDisposed &&
+        schedule != null &&
+        schedule.allWindows.any((w) => w.hasActiveReminder) &&
+        supportsPushNotifications &&
+        !pushPermissionGranted) {
+      unawaited(requestPushPermission());
+    }
+    return saved;
+  }
 
   /// Simulates the partner (e.g. Ashley when Keni is active) logging the meal
   /// from their Android phone when running in offline/demo mode.
@@ -302,12 +334,23 @@ class FeederViewModel extends ChangeNotifier {
     required String uid,
     required String name,
     bool rethrowOnError = false,
-  }) =>
-      _session.switchActiveMember(
-        uid: uid,
-        name: name,
-        rethrowOnError: rethrowOnError,
+  }) async {
+    await _session.switchActiveMember(
+      uid: uid,
+      name: name,
+      rethrowOnError: rethrowOnError,
+    );
+    final currentHousehold = household;
+    if (!_isDisposed && currentHousehold != null) {
+      unawaited(
+        _mealReminderService.syncHouseholdReminders(
+          household: currentHousehold,
+          now: _clock(),
+          memberName: _session.currentMemberName,
+        ),
       );
+    }
+  }
 
   /// Binds an unbound device to a specific Scoop Holder for future cold starts.
   Future<void> bindScoopHolder({
@@ -315,7 +358,7 @@ class FeederViewModel extends ChangeNotifier {
     required String name,
     bool rethrowOnError = false,
   }) =>
-      _session.switchActiveMember(
+      switchActiveMember(
         uid: uid,
         name: name,
         rethrowOnError: rethrowOnError,
@@ -401,17 +444,24 @@ class FeederViewModel extends ChangeNotifier {
     if (_isDisposed) return;
     final now = _clock();
     final currentHousehold = household;
-    if (currentHousehold != null) _syncWidget(currentHousehold, now: now);
+    if (currentHousehold != null) _syncWidgetAndReminders(currentHousehold, now: now);
     _scheduleWindowTransitionTimer();
     notifyListeners();
   }
 
-  void _syncWidget(Household household, {DateTime? now}) {
+  void _syncWidgetAndReminders(Household household, {DateTime? now}) {
     final effectiveNow = now ?? _clock();
     _widgetSyncService.syncHouseholdState(
       household: household,
       activeWindow: ActiveMealWindow.forTime(effectiveNow, schedule: household.schedule),
       now: effectiveNow,
+    );
+    unawaited(
+      _mealReminderService.syncHouseholdReminders(
+        household: household,
+        now: effectiveNow,
+        memberName: _session.currentMemberName,
+      ),
     );
   }
 

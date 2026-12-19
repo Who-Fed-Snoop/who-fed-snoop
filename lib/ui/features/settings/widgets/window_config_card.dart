@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../domain/models/meal_window.dart';
 import '../../../core/app_theme.dart';
 import 'cycle_preview_card.dart';
+import 'window_reminder_row.dart';
 
 /// Section rendering the 1–6 meal window config cards and preset/custom add chips.
 class MealWindowsSection extends StatelessWidget {
@@ -14,6 +15,9 @@ class MealWindowsSection extends StatelessWidget {
     required this.onPickWindowTime,
     required this.onEditWindowMetadata,
     required this.onDeleteWindow,
+    required this.onEnableReminder,
+    required this.onPickReminderTime,
+    required this.onDisableReminder,
     required this.onAddPresetWindow,
     required this.onAddCustomWindow,
   });
@@ -24,6 +28,9 @@ class MealWindowsSection extends StatelessWidget {
   final ValueChanged<MealWindowConfig> onPickWindowTime;
   final ValueChanged<MealWindowConfig> onEditWindowMetadata;
   final ValueChanged<String> onDeleteWindow;
+  final ValueChanged<MealWindowConfig> onEnableReminder;
+  final ValueChanged<MealWindowConfig> onPickReminderTime;
+  final ValueChanged<String> onDisableReminder;
   final ValueChanged<MealPeriod> onAddPresetWindow;
   final VoidCallback onAddCustomWindow;
 
@@ -46,6 +53,8 @@ class MealWindowsSection extends StatelessWidget {
     final palette = context.snoopPalette;
     final existingIds = windows.map((w) => w.id).toSet();
     final missingPresets = _standardPresets.where((p) => !existingIds.contains(p.name)).toList();
+    final enabledSorted = windows.where((w) => w.enabled).toList()
+      ..sort((a, b) => a.startMinutesOfDay.compareTo(b.startMinutesOfDay));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -79,10 +88,14 @@ class MealWindowsSection extends StatelessWidget {
             config: window,
             isLoggedToday: todayLoggedWindowIds.contains(window.id),
             canDelete: windows.length > 1,
+            suggestedReminderLabel: _suggestedLabelFor(window, enabledSorted),
             onToggle: (val) => onToggleWindow(window.id, val),
             onPickTime: () => onPickWindowTime(window),
             onEditMetadata: () => onEditWindowMetadata(window),
             onDelete: () => onDeleteWindow(window.id),
+            onEnableReminder: () => onEnableReminder(window),
+            onPickReminderTime: () => onPickReminderTime(window),
+            onDisableReminder: () => onDisableReminder(window.id),
           ),
         if (windows.length < MealSchedule.maxWindowCount) ...<Widget>[
           const SizedBox(height: 4),
@@ -121,28 +134,44 @@ class MealWindowsSection extends StatelessWidget {
       ],
     );
   }
+
+  static String _suggestedLabelFor(
+    MealWindowConfig window,
+    List<MealWindowConfig> enabledSorted,
+  ) {
+    final suggested = MealReminderPlanner.suggestReminderTime(window, enabledSorted);
+    return formatMinutesOfDay(suggested.hour * 60 + suggested.minute);
+  }
 }
 
-/// Configuration card for a single [MealWindowConfig] slot (toggle, start time, edit, delete).
+/// Configuration card for a single [MealWindowConfig] slot (toggle, start time, reminder, edit, delete).
 class WindowConfigCard extends StatelessWidget {
   const WindowConfigCard({
     super.key,
     required this.config,
     required this.isLoggedToday,
     required this.canDelete,
+    required this.suggestedReminderLabel,
     required this.onToggle,
     required this.onPickTime,
     required this.onEditMetadata,
     required this.onDelete,
+    required this.onEnableReminder,
+    required this.onPickReminderTime,
+    required this.onDisableReminder,
   });
 
   final MealWindowConfig config;
   final bool isLoggedToday;
   final bool canDelete;
+  final String suggestedReminderLabel;
   final ValueChanged<bool> onToggle;
   final VoidCallback onPickTime;
   final VoidCallback onEditMetadata;
   final VoidCallback onDelete;
+  final VoidCallback onEnableReminder;
+  final VoidCallback onPickReminderTime;
+  final VoidCallback onDisableReminder;
 
   static ValueKey<String> toggleKey(String id) => ValueKey<String>('window_toggle_$id');
 
@@ -266,6 +295,16 @@ class WindowConfigCard extends StatelessWidget {
               ),
             ],
           ),
+          if (config.enabled) ...<Widget>[
+            const SizedBox(height: 6),
+            WindowReminderRow(
+              config: config,
+              suggestedTimeLabel: suggestedReminderLabel,
+              onEnableReminder: onEnableReminder,
+              onPickReminderTime: onPickReminderTime,
+              onDisableReminder: onDisableReminder,
+            ),
+          ],
         ],
       ),
     );

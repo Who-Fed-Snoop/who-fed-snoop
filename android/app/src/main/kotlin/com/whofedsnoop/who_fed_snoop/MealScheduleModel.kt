@@ -41,12 +41,21 @@ data class MealWindowConfig(
     val emoji: String,
     val startHour: Int,
     val startMinute: Int = 0,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val reminderEnabled: Boolean = false,
+    val reminderHour: Int? = null,
+    val reminderMinute: Int? = null
 ) {
     val startMinutesOfDay: Int
         get() = startHour * 60 + startMinute
 
-    fun toJsonObject(): JSONObject = JSONObject().apply {
+    val reminderMinutesOfDay: Int?
+        get() = reminderHour?.let { it * 60 + (reminderMinute ?: 0) }
+
+    val hasActiveReminder: Boolean
+        get() = enabled && reminderEnabled && reminderHour != null
+
+    fun toJsonObject(includeReminder: Boolean = true): JSONObject = JSONObject().apply {
         put("id", id.trim())
         put("period", period.wireName)
         put("label", label.trim())
@@ -54,6 +63,13 @@ data class MealWindowConfig(
         put("startHour", startHour)
         put("startMinute", startMinute)
         put("enabled", enabled)
+        val hasAnyReminder =
+            includeReminder && (reminderEnabled || reminderHour != null || reminderMinute != null)
+        if (hasAnyReminder) {
+            put("reminderEnabled", reminderEnabled)
+            reminderHour?.let { put("reminderHour", it) }
+            reminderMinute?.let { put("reminderMinute", it) }
+        }
     }
 
     companion object {
@@ -68,7 +84,21 @@ data class MealWindowConfig(
             val startHour = (map["startHour"] as? Number)?.toInt() ?: period.defaultHour
             val startMinute = (map["startMinute"] as? Number)?.toInt() ?: 0
             val enabled = (map["enabled"] as? Boolean) ?: true
-            return MealWindowConfig(id, period, label, emoji, startHour, startMinute, enabled)
+            val reminderEnabled = (map["reminderEnabled"] as? Boolean) ?: false
+            val reminderHour = (map["reminderHour"] as? Number)?.toInt()?.coerceIn(0, 23)
+            val reminderMinute = (map["reminderMinute"] as? Number)?.toInt()?.coerceIn(0, 59)
+            return MealWindowConfig(
+                id = id,
+                period = period,
+                label = label,
+                emoji = emoji,
+                startHour = startHour,
+                startMinute = startMinute,
+                enabled = enabled,
+                reminderEnabled = reminderEnabled,
+                reminderHour = reminderHour,
+                reminderMinute = reminderMinute
+            )
         }
 
         fun fromJsonObject(json: JSONObject): MealWindowConfig {
@@ -85,8 +115,38 @@ data class MealWindowConfig(
                 if (json.has("startHour") && !json.isNull("startHour")) json.optInt("startHour") else period.defaultHour
             val startMinute =
                 if (json.has("startMinute") && !json.isNull("startMinute")) json.optInt("startMinute") else 0
-            val enabled = if (json.has("enabled") && !json.isNull("enabled")) json.optBoolean("enabled", true) else true
-            return MealWindowConfig(id, period, label, emoji, startHour, startMinute, enabled)
+            val enabled =
+                if (json.has("enabled") && !json.isNull("enabled")) json.optBoolean("enabled", true) else true
+            val reminderEnabled =
+                if (json.has("reminderEnabled") && !json.isNull("reminderEnabled")) {
+                    json.optBoolean("reminderEnabled", false)
+                } else {
+                    false
+                }
+            val reminderHour =
+                if (json.has("reminderHour") && !json.isNull("reminderHour")) {
+                    json.optInt("reminderHour").coerceIn(0, 23)
+                } else {
+                    null
+                }
+            val reminderMinute =
+                if (json.has("reminderMinute") && !json.isNull("reminderMinute")) {
+                    json.optInt("reminderMinute").coerceIn(0, 59)
+                } else {
+                    null
+                }
+            return MealWindowConfig(
+                id = id,
+                period = period,
+                label = label,
+                emoji = emoji,
+                startHour = startHour,
+                startMinute = startMinute,
+                enabled = enabled,
+                reminderEnabled = reminderEnabled,
+                reminderHour = reminderHour,
+                reminderMinute = reminderMinute
+            )
         }
     }
 }
@@ -158,13 +218,28 @@ data class MealSchedule(
         val safeBreakfast = (breakfastWin?.startHour ?: breakfastStartHour).coerceIn(0, 23)
         val safeDinner = (dinnerWin?.startHour ?: dinnerStartHour).coerceIn(0, 23)
         val array = JSONArray()
+        val remindersObj = JSONObject()
         for (w in list) {
-            array.put(w.toJsonObject())
+            array.put(w.toJsonObject(includeReminder = false))
+            val remHour = w.reminderHour
+            if (remHour != null) {
+                remindersObj.put(
+                    w.id.trim(),
+                    JSONObject().apply {
+                        put("enabled", w.reminderEnabled)
+                        put("hour", remHour)
+                        put("minute", w.reminderMinute ?: 0)
+                    }
+                )
+            }
         }
         return JSONObject().apply {
             put("breakfastStartHour", safeBreakfast)
             put("dinnerStartHour", safeDinner)
             put("windows", array)
+            if (remindersObj.length() > 0) {
+                put("reminders", remindersObj)
+            }
         }.toString()
     }
 
@@ -181,15 +256,45 @@ data class MealSchedule(
         fun fromJsonObject(json: JSONObject): MealSchedule {
             val bHour = (if (json.has("breakfastStartHour")) json.optInt("breakfastStartHour", 4) else 4).coerceIn(0, 23)
             val dHour = (if (json.has("dinnerStartHour")) json.optInt("dinnerStartHour", 14) else 14).coerceIn(0, 23)
+            val rawReminders = json.optJSONObject("reminders")
+            fun mergeReminder(win: MealWindowConfig): MealWindowConfig {
+                val entry = rawReminders?.optJSONObject(win.id) ?: return win
+                val enabled = if (entry.has("enabled") && !entry.isNull("enabled")) {
+                    entry.optBoolean("enabled", false)
+                } else {
+                    false
+                }
+                val hour = if (entry.has("hour") && !entry.isNull("hour")) {
+                    entry.optInt("hour").coerceIn(0, 23)
+                } else {
+                    null
+                }
+                val minute = if (entry.has("minute") && !entry.isNull("minute")) {
+                    entry.optInt("minute").coerceIn(0, 59)
+                } else {
+                    null
+                }
+                return win.copy(reminderEnabled = enabled, reminderHour = hour, reminderMinute = minute)
+            }
+
             val rawWindows = json.optJSONArray("windows")
             if (rawWindows != null && rawWindows.length() > 0) {
                 val parsed = mutableListOf<MealWindowConfig>()
                 for (i in 0 until rawWindows.length()) {
                     val obj = rawWindows.optJSONObject(i) ?: continue
-                    parsed.add(MealWindowConfig.fromJsonObject(obj))
+                    parsed.add(mergeReminder(MealWindowConfig.fromJsonObject(obj)))
                 }
                 if (parsed.isNotEmpty()) {
                     return MealSchedule(bHour, dHour, parsed)
+                }
+            }
+            if (rawReminders != null && rawReminders.length() > 0) {
+                val defaults = listOf(
+                    mergeReminder(MealWindowConfig("breakfast", MealPeriod.BREAKFAST, "Breakfast", "🥣", bHour)),
+                    mergeReminder(MealWindowConfig("dinner", MealPeriod.DINNER, "Dinner", "🍖", dHour))
+                )
+                if (defaults.any { it.reminderHour != null }) {
+                    return MealSchedule(bHour, dHour, defaults)
                 }
             }
             return MealSchedule(bHour, dHour)
@@ -199,13 +304,32 @@ data class MealSchedule(
             if (map == null) return MealSchedule()
             val bHour = ((map["breakfastStartHour"] as? Number)?.toInt() ?: 4).coerceIn(0, 23)
             val dHour = ((map["dinnerStartHour"] as? Number)?.toInt() ?: 14).coerceIn(0, 23)
+            val rawReminders = map["reminders"] as? Map<*, *>
+            fun mergeReminder(win: MealWindowConfig): MealWindowConfig {
+                val entry = rawReminders?.get(win.id) as? Map<*, *> ?: return win
+                return win.copy(
+                    reminderEnabled = (entry["enabled"] as? Boolean) ?: false,
+                    reminderHour = (entry["hour"] as? Number)?.toInt()?.coerceIn(0, 23),
+                    reminderMinute = (entry["minute"] as? Number)?.toInt()?.coerceIn(0, 59)
+                )
+            }
+
             val rawWindows = map["windows"] as? List<*>
             if (!rawWindows.isNullOrEmpty()) {
                 val parsed = rawWindows.mapNotNull { item ->
-                    (item as? Map<*, *>)?.let { MealWindowConfig.fromMap(it) }
+                    (item as? Map<*, *>)?.let { mergeReminder(MealWindowConfig.fromMap(it)) }
                 }
                 if (parsed.isNotEmpty()) {
                     return MealSchedule(bHour, dHour, parsed)
+                }
+            }
+            if (!rawReminders.isNullOrEmpty()) {
+                val defaults = listOf(
+                    mergeReminder(MealWindowConfig("breakfast", MealPeriod.BREAKFAST, "Breakfast", "🥣", bHour)),
+                    mergeReminder(MealWindowConfig("dinner", MealPeriod.DINNER, "Dinner", "🍖", dHour))
+                )
+                if (defaults.any { it.reminderHour != null }) {
+                    return MealSchedule(bHour, dHour, defaults)
                 }
             }
             return MealSchedule(bHour, dHour)

@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'data/repositories/firestore_household_repository.dart';
 import 'data/repositories/household_repository.dart';
 import 'data/repositories/household_state_policy.dart';
+import 'data/services/meal_reminder_service.dart';
 import 'data/services/notification_prefs_store.dart';
 import 'data/services/push_notification_service.dart';
 import 'data/services/scoop_holder_store.dart';
@@ -125,12 +126,17 @@ Future<void> main() async {
     isSupportedPlatformOverride:
         firebaseReady && !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
   );
+  final mealReminderService = MealReminderService(
+    prefsStore: notificationPrefsStore,
+    useEmulator: _useFirebaseEmulator,
+  );
 
   final viewModel = FeederViewModel(
     repository: repository,
     widgetSyncService: widgetSyncService,
     scoopHolderStore: scoopHolderStore,
     pushNotificationService: pushNotificationService,
+    mealReminderService: mealReminderService,
     initialMemberUid: initialMemberUid,
     initialMemberName: savedMemberName ?? 'Keni',
   );

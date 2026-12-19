@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'active_meal_window.dart';
 import 'meal_period.dart';
+import 'meal_reminder_plan.dart';
 
 /// Configurable daily feeding schedule for a household.
 ///
@@ -231,6 +232,13 @@ class MealSchedule {
       }
     }
 
+    for (final w in listToCheck) {
+      final reminderError = MealReminderPlanner.validateReminderInSpan(w, enabled);
+      if (reminderError != null) {
+        return reminderError;
+      }
+    }
+
     return null;
   }
 
@@ -250,10 +258,22 @@ class MealSchedule {
     );
     final safeDinner = (dinnerWin?.startHour ?? dinnerStartHour).clamp(0, 23);
 
+    final remindersMap = <String, Object?>{};
+    for (final w in windowsList) {
+      if (w.reminderHour != null) {
+        remindersMap[w.id.trim()] = <String, Object?>{
+          'enabled': w.reminderEnabled,
+          'hour': w.reminderHour,
+          'minute': w.reminderMinute ?? 0,
+        };
+      }
+    }
+
     return <String, Object?>{
       'breakfastStartHour': safeBreakfast,
       'dinnerStartHour': safeDinner,
-      'windows': windowsList.map((w) => w.toJson()).toList(growable: false),
+      'windows': windowsList.map((w) => w.toJson(includeReminder: false)).toList(growable: false),
+      if (remindersMap.isNotEmpty) 'reminders': remindersMap,
     };
   }
 
@@ -267,15 +287,31 @@ class MealSchedule {
       23,
     );
 
+    final rawReminders = json['reminders'];
+    final remindersMap = rawReminders is Map ? rawReminders : null;
+
+    MealWindowConfig mergeReminder(MealWindowConfig win) {
+      if (remindersMap == null) return win;
+      final entry = remindersMap[win.id];
+      if (entry is! Map) return win;
+      return win.copyWith(
+        reminderEnabled: (entry['enabled'] as bool?) ?? false,
+        reminderHour: (entry['hour'] as num?)?.toInt(),
+        reminderMinute: (entry['minute'] as num?)?.toInt(),
+      );
+    }
+
     final rawWindows = json['windows'];
     if (rawWindows is List && rawWindows.isNotEmpty) {
       final parsedWindows = <MealWindowConfig>[];
       for (final item in rawWindows) {
         if (item is Map<String, Object?>) {
-          parsedWindows.add(MealWindowConfig.fromJson(item));
+          parsedWindows.add(mergeReminder(MealWindowConfig.fromJson(item)));
         } else if (item is Map) {
           parsedWindows.add(
-            MealWindowConfig.fromJson(Map<String, Object?>.from(item)),
+            mergeReminder(
+              MealWindowConfig.fromJson(Map<String, Object?>.from(item)),
+            ),
           );
         }
       }
@@ -286,6 +322,18 @@ class MealSchedule {
           windows: List<MealWindowConfig>.unmodifiable(parsedWindows),
         );
       }
+    }
+
+    final defaultWindows = <MealWindowConfig>[
+      mergeReminder(MealWindowConfig.fromPreset(MealPeriod.breakfast, startHour: bHour)),
+      mergeReminder(MealWindowConfig.fromPreset(MealPeriod.dinner, startHour: dHour)),
+    ];
+    if (remindersMap != null && defaultWindows.any((w) => w.reminderHour != null)) {
+      return MealSchedule(
+        breakfastStartHour: bHour,
+        dinnerStartHour: dHour,
+        windows: List<MealWindowConfig>.unmodifiable(defaultWindows),
+      );
     }
 
     return MealSchedule(breakfastStartHour: bHour, dinnerStartHour: dHour);

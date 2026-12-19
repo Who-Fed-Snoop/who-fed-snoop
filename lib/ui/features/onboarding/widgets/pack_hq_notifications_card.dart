@@ -15,6 +15,7 @@ class PackHqNotificationsCard extends StatelessWidget {
 
   static const Key cardKey = ValueKey<String>('pack_hq_notifications_card');
   static const Key treatAlertsToggleKey = ValueKey<String>('treat_alerts_toggle');
+  static const Key missedMealRemindersToggleKey = ValueKey<String>('missed_meal_reminders_toggle');
   static const Key enablePushButtonKey = ValueKey<String>('enable_push_alerts_button');
 
   final FeederViewModel viewModel;
@@ -25,6 +26,7 @@ class PackHqNotificationsCard extends StatelessWidget {
     final supported = viewModel.supportsPushNotifications;
     final granted = viewModel.pushPermissionGranted;
     final treatAlertsEnabled = viewModel.treatAlertsEnabled;
+    final remindersEnabled = viewModel.missedMealRemindersEnabled;
 
     final String statusText;
     final Color statusBg;
@@ -165,6 +167,54 @@ class PackHqNotificationsCard extends StatelessWidget {
                   onChanged: (enabled) {
                     HapticFeedback.selectionClick();
                     viewModel.setTreatAlertsEnabled(enabled);
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: palette.subtleSurface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: palette.borderColor, width: 1.6),
+            ),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        '⏰ Missed-Meal Reminders',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: palette.inkPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        remindersEnabled
+                            ? 'Local cutoff alert if unfed (auto-cancels when partner feeds)'
+                            : 'Paused on this phone only (pack schedule unchanged)',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: palette.inkMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Switch.adaptive(
+                  key: missedMealRemindersToggleKey,
+                  value: remindersEnabled,
+                  onChanged: (enabled) {
+                    HapticFeedback.selectionClick();
+                    viewModel.setMissedMealRemindersEnabled(enabled);
                   },
                 ),
               ],

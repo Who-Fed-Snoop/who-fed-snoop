@@ -8,11 +8,13 @@ import android.os.Build
 /**
  * Ensures the app's Android notification channels exist idempotently on API 26+:
  * - [CHANNEL_FEEDINGS_HIGH]: Instant partner meal & 10s Undo alerts (high importance).
- * - [CHANNEL_TREATS_QUIET]: Optional calm treat updates (low importance, no buzz).
+ * - [CHANNEL_TREATS_QUIET]: Optional calm treat updates & quick-feed confirmations (low importance).
+ * - [CHANNEL_MEAL_REMINDERS]: Local cutoff reminders with lock-screen quick feed (high importance).
  */
 object NotificationChannelHelper {
     const val CHANNEL_FEEDINGS_HIGH = "snoop_feedings_high"
     const val CHANNEL_TREATS_QUIET = "snoop_treats_quiet"
+    const val CHANNEL_MEAL_REMINDERS = "snoop_meal_reminders"
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
@@ -30,12 +32,22 @@ object NotificationChannelHelper {
 
         val treatChannel = NotificationChannel(
             CHANNEL_TREATS_QUIET,
-            "Treat Jar Updates (Quiet)",
+            "Treat Jar & Quiet Updates",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Calm, non-buzzing updates when your partner logs a treat."
+            description = "Calm updates for treats and lock-screen quick-feed confirmations."
         }
 
-        manager.createNotificationChannels(listOf(feedingChannel, treatChannel))
+        val reminderChannel = NotificationChannel(
+            CHANNEL_MEAL_REMINDERS,
+            "Missed-Meal Reminders",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Local cutoff alerts if a meal hasn't been logged yet, with 1-tap quick feed."
+        }
+
+        manager.createNotificationChannels(
+            listOf(feedingChannel, treatChannel, reminderChannel)
+        )
     }
 }

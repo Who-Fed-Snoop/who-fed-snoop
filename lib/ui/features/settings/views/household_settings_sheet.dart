@@ -7,6 +7,7 @@ import '../widgets/cycle_preview_card.dart';
 import '../widgets/edit_window_metadata_dialog.dart';
 import '../widgets/settings_cards.dart';
 import '../widgets/window_config_card.dart';
+import '../widgets/window_reminder_row.dart';
 
 /// Callback signature invoked when saving schedule & daily treat goal changes.
 /// Returns `true` when persisted cleanly, or `false` to keep the sheet open.
@@ -59,6 +60,12 @@ class HouseholdSettingsSheet extends StatefulWidget {
 
   static ValueKey<String> windowDeleteButtonKey(String id) => WindowConfigCard.deleteButtonKey(id);
 
+  static ValueKey<String> windowReminderAddKey(String id) => WindowReminderRow.addButtonKey(id);
+
+  static ValueKey<String> windowReminderTimeKey(String id) => WindowReminderRow.timeButtonKey(id);
+
+  static ValueKey<String> windowReminderClearKey(String id) => WindowReminderRow.clearButtonKey(id);
+
   static ValueKey<String> presetAddChipKey(MealPeriod period) =>
       MealWindowsSection.presetAddChipKey(period);
 
@@ -80,6 +87,9 @@ class _HouseholdSettingsSheetState extends State<HouseholdSettingsSheet> {
     _windows = List<MealWindowConfig>.of(widget.initialSchedule.allWindows);
     _dailyTreatLimit = widget.initialDailyTreatLimit.clamp(1, 20);
   }
+
+  List<MealWindowConfig> get _enabledSorted => _windows.where((w) => w.enabled).toList()
+    ..sort((a, b) => a.startMinutesOfDay.compareTo(b.startMinutesOfDay));
 
   MealSchedule get _draftSchedule => MealSchedule.fromWindows(_windows);
 
@@ -205,6 +215,36 @@ class _HouseholdSettingsSheetState extends State<HouseholdSettingsSheet> {
     });
   }
 
+  void _enableWindowReminder(MealWindowConfig config) {
+    final slot = MealReminderPlanner.suggestReminderTime(config, _enabledSorted);
+    _updateWindow(
+      config.id,
+      (w) =>
+          w.copyWith(reminderEnabled: true, reminderHour: slot.hour, reminderMinute: slot.minute),
+    );
+  }
+
+  Future<void> _pickWindowReminderTime(MealWindowConfig config) async {
+    final slot = MealReminderPlanner.suggestReminderTime(config, _enabledSorted);
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: config.reminderHour ?? slot.hour,
+        minute: config.reminderMinute ?? slot.minute,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    _updateWindow(
+      config.id,
+      (w) => w.copyWith(
+          reminderEnabled: true, reminderHour: picked.hour, reminderMinute: picked.minute),
+    );
+  }
+
+  void _disableWindowReminder(String id) {
+    _updateWindow(id, (w) => w.copyWith(reminderEnabled: false));
+  }
+
   Future<void> _handleSave() async {
     if (_isSaving || _didPop) return;
 
@@ -247,8 +287,7 @@ class _HouseholdSettingsSheetState extends State<HouseholdSettingsSheet> {
     final palette = context.snoopPalette;
     final screenHeight = MediaQuery.sizeOf(context).height;
     final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
-    final enabledSorted = _windows.where((w) => w.enabled).toList()
-      ..sort((a, b) => a.startMinutesOfDay.compareTo(b.startMinutesOfDay));
+    final enabledSorted = _enabledSorted;
     final validationMsg = _submitError ?? _draftSchedule.validate();
 
     return Center(
@@ -324,6 +363,9 @@ class _HouseholdSettingsSheetState extends State<HouseholdSettingsSheet> {
                           onPickWindowTime: _pickWindowTime,
                           onEditWindowMetadata: _editWindowMetadata,
                           onDeleteWindow: _deleteWindow,
+                          onEnableReminder: _enableWindowReminder,
+                          onPickReminderTime: _pickWindowReminderTime,
+                          onDisableReminder: _disableWindowReminder,
                           onAddPresetWindow: _addPresetWindow,
                           onAddCustomWindow: _addCustomWindow,
                         ),
