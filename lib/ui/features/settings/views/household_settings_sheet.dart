@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../../../domain/models/meal_window.dart';
+import '../../../../domain/models/pet_avatar.dart';
 import '../../../core/app_theme.dart';
 import '../../feeder/view_models/feeder_view_model.dart';
 import '../widgets/cycle_preview_card.dart';
 import '../widgets/edit_window_metadata_dialog.dart';
+import '../widgets/pet_profile_settings_card.dart';
 import '../widgets/settings_cards.dart';
 import '../widgets/window_config_card.dart';
 import '../widgets/window_reminder_row.dart';
@@ -16,9 +18,20 @@ typedef OnSaveHouseholdSettings = Future<bool> Function(
   int dailyTreatLimit,
 );
 
+/// Optional callback invoked when saving schedule, treats, and pet profile fields together.
+typedef OnSaveHouseholdSettingsWithProfile = Future<bool> Function({
+  required MealSchedule schedule,
+  required int dailyTreatLimit,
+  required String petName,
+  required PetAvatar petAvatar,
+  String? petSubtitle,
+  int? weightLbs,
+  String? careNotes,
+});
+
 /// Standalone Neo-Brutalist bottom sheet for configuring a household's
-/// daily [MealSchedule] (1..6 windows, custom labels/emojis, minute-level times)
-/// and daily treat allowance (`1..20`).
+/// daily [MealSchedule] (1..6 windows, custom labels/emojis, minute-level times),
+/// daily treat allowance (`1..20`), and optional pet profile / sitter notes.
 class HouseholdSettingsSheet extends StatefulWidget {
   const HouseholdSettingsSheet({
     super.key,
@@ -27,6 +40,12 @@ class HouseholdSettingsSheet extends StatefulWidget {
     required this.initialDailyTreatLimit,
     this.todayLoggedWindowIds = const <String>{},
     required this.onSave,
+    this.initialPetAvatar = PetAvatar.doodle,
+    this.initialPetSubtitle,
+    this.initialWeightLbs,
+    this.initialCareNotes,
+    this.showPetProfileSection = false,
+    this.onSaveWithProfile,
   });
 
   final String petName;
@@ -34,6 +53,12 @@ class HouseholdSettingsSheet extends StatefulWidget {
   final int initialDailyTreatLimit;
   final Set<String> todayLoggedWindowIds;
   final OnSaveHouseholdSettings onSave;
+  final PetAvatar initialPetAvatar;
+  final String? initialPetSubtitle;
+  final int? initialWeightLbs;
+  final String? initialCareNotes;
+  final bool showPetProfileSection;
+  final OnSaveHouseholdSettingsWithProfile? onSaveWithProfile;
 
   static const Key sheetKey = ValueKey<String>('household_settings_sheet');
   static const Key cyclePreviewKey = ValueKey<String>('schedule_cycle_preview');
@@ -43,6 +68,11 @@ class HouseholdSettingsSheet extends StatefulWidget {
   static const Key validationErrorKey = ValueKey<String>(
     'schedule_validation_error',
   );
+  static const Key petProfileCardKey = PetProfileSettingsCard.cardKey;
+  static const Key petNameFieldKey = PetProfileSettingsCard.petNameFieldKey;
+  static const Key petSubtitleFieldKey = PetProfileSettingsCard.petSubtitleFieldKey;
+  static const Key weightLbsFieldKey = PetProfileSettingsCard.weightLbsFieldKey;
+  static const Key careNotesFieldKey = PetProfileSettingsCard.careNotesFieldKey;
   static const Key addCustomWindowButtonKey = MealWindowsSection.addCustomWindowButtonKey;
   static const Key treatLimitDecrementKey = DailyTreatAllowanceCard.decrementKey;
   static const Key treatLimitIncrementKey = DailyTreatAllowanceCard.incrementKey;
@@ -76,16 +106,48 @@ class HouseholdSettingsSheet extends StatefulWidget {
 class _HouseholdSettingsSheetState extends State<HouseholdSettingsSheet> {
   late List<MealWindowConfig> _windows;
   late int _dailyTreatLimit;
+  late PetAvatar _petAvatar;
+  late final TextEditingController _petNameController;
+  late final TextEditingController _petSubtitleController;
+  late final TextEditingController _weightLbsController;
+  late final TextEditingController _careNotesController;
   int _customCounter = 1;
   bool _isSaving = false;
   bool _didPop = false;
   String? _submitError;
+
+  bool get _showsPetProfile => widget.showPetProfileSection || widget.onSaveWithProfile != null;
+
+  String get _effectivePetName {
+    final trimmed = _petNameController.text.trim();
+    return (_showsPetProfile && trimmed.isNotEmpty) ? trimmed : widget.petName;
+  }
 
   @override
   void initState() {
     super.initState();
     _windows = List<MealWindowConfig>.of(widget.initialSchedule.allWindows);
     _dailyTreatLimit = widget.initialDailyTreatLimit.clamp(1, 20);
+    _petAvatar = widget.initialPetAvatar;
+    _petNameController = TextEditingController(text: widget.petName);
+    _petSubtitleController = TextEditingController(
+      text: widget.initialPetSubtitle ?? '',
+    );
+    _weightLbsController = TextEditingController(
+      text: widget.initialWeightLbs != null ? '${widget.initialWeightLbs}' : '',
+    );
+    _careNotesController = TextEditingController(
+      text: widget.initialCareNotes ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _petNameController.dispose();
+    _petSubtitleController.dispose();
+    _weightLbsController.dispose();
+    _careNotesController.dispose();
+    super.dispose();
   }
 
   List<MealWindowConfig> get _enabledSorted => _windows.where((w) => w.enabled).toList()
@@ -216,16 +278,25 @@ class _HouseholdSettingsSheetState extends State<HouseholdSettingsSheet> {
   }
 
   void _enableWindowReminder(MealWindowConfig config) {
-    final slot = MealReminderPlanner.suggestReminderTime(config, _enabledSorted);
+    final slot = MealReminderPlanner.suggestReminderTime(
+      config,
+      _enabledSorted,
+    );
     _updateWindow(
       config.id,
-      (w) =>
-          w.copyWith(reminderEnabled: true, reminderHour: slot.hour, reminderMinute: slot.minute),
+      (w) => w.copyWith(
+        reminderEnabled: true,
+        reminderHour: slot.hour,
+        reminderMinute: slot.minute,
+      ),
     );
   }
 
   Future<void> _pickWindowReminderTime(MealWindowConfig config) async {
-    final slot = MealReminderPlanner.suggestReminderTime(config, _enabledSorted);
+    final slot = MealReminderPlanner.suggestReminderTime(
+      config,
+      _enabledSorted,
+    );
     final picked = await showTimePicker(
       context: context,
       initialTime: TimeOfDay(
@@ -237,7 +308,10 @@ class _HouseholdSettingsSheetState extends State<HouseholdSettingsSheet> {
     _updateWindow(
       config.id,
       (w) => w.copyWith(
-          reminderEnabled: true, reminderHour: picked.hour, reminderMinute: picked.minute),
+        reminderEnabled: true,
+        reminderHour: picked.hour,
+        reminderMinute: picked.minute,
+      ),
     );
   }
 
@@ -255,13 +329,39 @@ class _HouseholdSettingsSheetState extends State<HouseholdSettingsSheet> {
       return;
     }
 
+    ValidatedPetProfileDraft? profileDraft;
+    if (_showsPetProfile) {
+      final result = PetProfileSettingsCard.validateDraft(
+        rawPetName: _petNameController.text,
+        petAvatar: _petAvatar,
+        rawPetSubtitle: _petSubtitleController.text,
+        rawWeightLbs: _weightLbsController.text,
+        rawCareNotes: _careNotesController.text,
+      );
+      if (result.error != null) {
+        setState(() => _submitError = result.error);
+        return;
+      }
+      profileDraft = result.value;
+    }
+
     setState(() {
       _isSaving = true;
       _submitError = null;
     });
 
     try {
-      final success = await widget.onSave(schedule, _dailyTreatLimit);
+      final success = (widget.onSaveWithProfile != null && profileDraft != null)
+          ? await widget.onSaveWithProfile!(
+              schedule: schedule,
+              dailyTreatLimit: _dailyTreatLimit,
+              petName: profileDraft.petName,
+              petAvatar: profileDraft.petAvatar,
+              petSubtitle: profileDraft.petSubtitle,
+              weightLbs: profileDraft.weightLbs,
+              careNotes: profileDraft.careNotes,
+            )
+          : await widget.onSave(schedule, _dailyTreatLimit);
       if (!mounted) return;
       if (success && !_didPop) {
         _didPop = true;
@@ -330,7 +430,7 @@ class _HouseholdSettingsSheetState extends State<HouseholdSettingsSheet> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                SettingsHeaderCard(petName: widget.petName),
+                SettingsHeaderCard(petName: _effectivePetName),
                 const SizedBox(height: 14),
                 CyclePreviewCard(
                   key: HouseholdSettingsSheet.cyclePreviewKey,
@@ -355,11 +455,29 @@ class _HouseholdSettingsSheetState extends State<HouseholdSettingsSheet> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
+                        if (_showsPetProfile) ...<Widget>[
+                          PetProfileSettingsCard(
+                            petNameController: _petNameController,
+                            selectedAvatar: _petAvatar,
+                            onAvatarChanged: (avatar) => setState(() {
+                              _petAvatar = avatar;
+                              _submitError = null;
+                            }),
+                            petSubtitleController: _petSubtitleController,
+                            weightLbsController: _weightLbsController,
+                            careNotesController: _careNotesController,
+                            enabled: !_isSaving,
+                            onChanged: () => setState(() => _submitError = null),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
                         MealWindowsSection(
                           windows: _windows,
                           todayLoggedWindowIds: widget.todayLoggedWindowIds,
-                          onToggleWindow: (id, enabled) =>
-                              _updateWindow(id, (w) => w.copyWith(enabled: enabled)),
+                          onToggleWindow: (id, enabled) => _updateWindow(
+                            id,
+                            (w) => w.copyWith(enabled: enabled),
+                          ),
                           onPickWindowTime: _pickWindowTime,
                           onEditWindowMetadata: _editWindowMetadata,
                           onDeleteWindow: _deleteWindow,
@@ -371,7 +489,7 @@ class _HouseholdSettingsSheetState extends State<HouseholdSettingsSheet> {
                         ),
                         const SizedBox(height: 16),
                         DailyTreatAllowanceCard(
-                          petName: widget.petName,
+                          petName: _effectivePetName,
                           dailyTreatLimit: _dailyTreatLimit,
                           onChanged: (value) => setState(() => _dailyTreatLimit = value),
                         ),
@@ -407,7 +525,10 @@ class _HouseholdSettingsSheetState extends State<HouseholdSettingsSheet> {
                     padding: const EdgeInsets.symmetric(vertical: 15),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(color: palette.strongBorderColor, width: 2),
+                      side: BorderSide(
+                        color: palette.strongBorderColor,
+                        width: 2,
+                      ),
                     ),
                   ),
                   label: Text(

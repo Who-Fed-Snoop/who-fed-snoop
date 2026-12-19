@@ -6,14 +6,17 @@ import 'package:who_fed_snoop/data/services/scoop_holder_store.dart';
 import 'package:who_fed_snoop/data/services/theme_mode_store.dart';
 import 'package:who_fed_snoop/data/services/widget_sync_service.dart';
 import 'package:who_fed_snoop/domain/models/meal_window.dart';
+import 'package:who_fed_snoop/domain/models/pet_avatar.dart';
 import 'package:who_fed_snoop/main.dart';
 import 'package:who_fed_snoop/ui/core/app_theme.dart';
 import 'package:who_fed_snoop/ui/core/comic_celebration.dart';
 import 'package:who_fed_snoop/ui/core/comic_pressable.dart';
 import 'package:who_fed_snoop/ui/core/snoop_art.dart';
 import 'package:who_fed_snoop/ui/core/snoop_loading_scaffold.dart';
+import 'package:who_fed_snoop/ui/core/snoop_mascot.dart';
 import 'package:who_fed_snoop/ui/features/feeder/view_models/feeder_view_model.dart';
 import 'package:who_fed_snoop/ui/features/feeder/views/feeder_view.dart';
+import 'package:who_fed_snoop/ui/features/feeder/widgets/sitter_care_notes_banner.dart';
 import 'package:who_fed_snoop/ui/features/onboarding/views/onboarding_sheet.dart';
 import 'package:who_fed_snoop/ui/features/settings/views/household_settings_sheet.dart';
 import 'package:who_fed_snoop/ui/features/treats/views/treat_jar_card.dart';
@@ -363,6 +366,53 @@ void main() {
       final heroSize = tester.getSize(find.byType(HeroStatusAndFeedCard));
       expect(heroSize.width, lessThanOrEqualTo(520));
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Mascot and care notes render cleanly at compact 360x640 Light and Dark',
+        (WidgetTester tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+
+      for (final mode in const <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: mode,
+            home: const Scaffold(
+              body: SingleChildScrollView(
+                padding: EdgeInsets.all(16),
+                child: Column(
+                  children: <Widget>[
+                    SnoopMascotIllustration(
+                      isFed: false,
+                      mealLabel: 'Dinner',
+                      petName: 'Mochi',
+                      petAvatar: PetAvatar.cat,
+                      isClassicSnoop: false,
+                      compact: true,
+                    ),
+                    SizedBox(height: 12),
+                    SitterCareNotesBanner(
+                      petName: 'Mochi',
+                      careNotes: 'Give 1 scoop dry food and fresh water.',
+                      compact: true,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(SitterCareNotesBanner.bannerKey), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
     });
   });
 }

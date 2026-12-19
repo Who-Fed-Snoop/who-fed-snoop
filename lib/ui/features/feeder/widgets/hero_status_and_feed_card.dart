@@ -26,6 +26,7 @@ class HeroStatusAndFeedCard extends StatelessWidget {
     this.mood,
     this.quoteText,
     this.celebrationTick = 0,
+    this.canEditSettings = true,
     required this.onTapFeed,
     required this.onTapExtraMeal,
     required this.onOpenSchedule,
@@ -46,6 +47,7 @@ class HeroStatusAndFeedCard extends StatelessWidget {
   final SnoopMood? mood;
   final String? quoteText;
   final int celebrationTick;
+  final bool canEditSettings;
   final VoidCallback onTapFeed;
   final VoidCallback onTapExtraMeal;
   final VoidCallback onOpenSchedule;
@@ -108,7 +110,9 @@ class HeroStatusAndFeedCard extends StatelessWidget {
               decoration: BoxDecoration(
                 color: palette.cardSurface.withValues(alpha: 0.85),
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: palette.borderColor.withValues(alpha: 0.35)),
+                border: Border.all(
+                  color: palette.borderColor.withValues(alpha: 0.35),
+                ),
               ),
               child: Text(
                 '⏰ Resets at $nextResetStr',
@@ -119,35 +123,39 @@ class HeroStatusAndFeedCard extends StatelessWidget {
                 ),
               ),
             ),
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                key: openScheduleButtonKey,
-                borderRadius: BorderRadius.circular(999),
-                onTap: onOpenSchedule,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 48, minHeight: 44),
-                  child: Center(
-                    widthFactor: 1.0,
-                    child: Container(
-                      padding: pillPadding,
-                      decoration: palette.comicPillDecoration(
-                        color: palette.cardSurface,
-                        borderColor: palette.borderColor,
-                        borderWidth: 1.6,
-                      ),
-                      child: Text(
-                        '⚙️ Schedule',
-                        style: AppTheme.displayStyle(
-                          fontSize: labelSize,
-                          color: palette.inkPrimary,
+            if (canEditSettings)
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: openScheduleButtonKey,
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: onOpenSchedule,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 44,
+                    ),
+                    child: Center(
+                      widthFactor: 1.0,
+                      child: Container(
+                        padding: pillPadding,
+                        decoration: palette.comicPillDecoration(
+                          color: palette.cardSurface,
+                          borderColor: palette.borderColor,
+                          borderWidth: 1.6,
+                        ),
+                        child: Text(
+                          '⚙️ Schedule',
+                          style: AppTheme.displayStyle(
+                            fontSize: labelSize,
+                            color: palette.inkPrimary,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ],
@@ -189,10 +197,7 @@ class HeroStatusAndFeedCard extends StatelessWidget {
           fit: BoxFit.scaleDown,
           child: Text(
             'ALREADY FED (${feeding.fedByName.toUpperCase()})',
-            style: AppTheme.displayStyle(
-              fontSize: 15,
-              letterSpacing: 0.5,
-            ),
+            style: AppTheme.displayStyle(fontSize: 15, letterSpacing: 0.5),
           ),
         ),
         style: FilledButton.styleFrom(
@@ -353,6 +358,9 @@ class HeroStatusAndFeedCard extends StatelessWidget {
             isFed: isFed,
             mealLabel: window.label,
             petName: household.petName,
+            petAvatar: household.petAvatar,
+            weightLbs: household.weightLbs,
+            isClassicSnoop: household.isClassicSnoopHousehold,
             fedByName: currentFeeding?.fedByName,
             compact: isCompactHeight,
             mood: mood,

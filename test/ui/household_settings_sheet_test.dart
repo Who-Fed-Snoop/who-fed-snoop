@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:who_fed_snoop/domain/models/meal_window.dart';
+import 'package:who_fed_snoop/domain/models/pet_avatar.dart';
 import 'package:who_fed_snoop/ui/core/app_theme.dart';
 import 'package:who_fed_snoop/ui/features/settings/views/household_settings_sheet.dart';
 
@@ -437,6 +438,165 @@ void main() {
 
         expect(find.byKey(HouseholdSettingsSheet.validationErrorKey), findsOneWidget);
         expect(find.textContaining('must fall inside its active window'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'PetProfileSettingsCard validates fields, saves via onSaveWithProfile, and avoids overflow in Light/Dark',
+      (WidgetTester tester) async {
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        String? savedName;
+        PetAvatar? savedAvatar;
+        String? savedSubtitle;
+        int? savedWeight;
+        String? savedNotes;
+        var profileSaveCalls = 0;
+
+        // Verify Light mode at 360x800 before exercising validation & save in Dark mode at 360x640.
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: HouseholdSettingsSheet(
+                  petName: 'Biscuit',
+                  initialPetAvatar: PetAvatar.retriever,
+                  initialPetSubtitle: 'Golden Retriever',
+                  initialWeightLbs: 55,
+                  initialCareNotes: '1 cup AM/PM',
+                  initialSchedule: const MealSchedule(),
+                  initialDailyTreatLimit: 4,
+                  showPetProfileSection: true,
+                  onSave: (_, __) async => false,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(HouseholdSettingsSheet.petProfileCardKey), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: ThemeMode.dark,
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: HouseholdSettingsSheet(
+                  petName: 'Biscuit',
+                  initialPetAvatar: PetAvatar.retriever,
+                  initialPetSubtitle: 'Golden Retriever',
+                  initialWeightLbs: 55,
+                  initialCareNotes: '1 cup AM/PM',
+                  initialSchedule: const MealSchedule(),
+                  initialDailyTreatLimit: 4,
+                  showPetProfileSection: true,
+                  onSave: (_, __) async => false,
+                  onSaveWithProfile: ({
+                    required MealSchedule schedule,
+                    required int dailyTreatLimit,
+                    required String petName,
+                    required PetAvatar petAvatar,
+                    String? petSubtitle,
+                    int? weightLbs,
+                    String? careNotes,
+                  }) async {
+                    profileSaveCalls += 1;
+                    savedName = petName;
+                    savedAvatar = petAvatar;
+                    savedSubtitle = petSubtitle;
+                    savedWeight = weightLbs;
+                    savedNotes = careNotes;
+                    return true;
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(HouseholdSettingsSheet.petProfileCardKey), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        final nameField = find.byKey(HouseholdSettingsSheet.petNameFieldKey);
+        final subtitleField = find.byKey(HouseholdSettingsSheet.petSubtitleFieldKey);
+        final weightField = find.byKey(HouseholdSettingsSheet.weightLbsFieldKey);
+        final notesField = find.byKey(HouseholdSettingsSheet.careNotesFieldKey);
+        final saveBtn = find.byKey(HouseholdSettingsSheet.saveButtonKey);
+
+        // Blank pet name blocks save.
+        await tester.enterText(nameField, '   ');
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('Pet name must be between 1 and 40 characters.'), findsOneWidget);
+        expect(profileSaveCalls, equals(0));
+
+        // Out-of-bounds weight blocks save.
+        await tester.enterText(nameField, 'Mochi');
+        await tester.ensureVisible(weightField);
+        await tester.enterText(weightField, '300');
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('Pet weight must be between 1 and 250 lbs.'), findsOneWidget);
+        expect(profileSaveCalls, equals(0));
+
+        // Subtitle > 60 chars blocks save.
+        await tester.ensureVisible(weightField);
+        await tester.enterText(weightField, '11');
+        await tester.ensureVisible(subtitleField);
+        await tester.enterText(subtitleField, 'A' * 61);
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('Pet subtitle must be at most 60 characters.'), findsOneWidget);
+        expect(profileSaveCalls, equals(0));
+
+        // Care notes > 500 chars blocks save.
+        await tester.ensureVisible(subtitleField);
+        await tester.enterText(subtitleField, 'Orange Tabby');
+        await tester.ensureVisible(notesField);
+        await tester.enterText(notesField, 'N' * 501);
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('Care notes must be at most 500 characters.'), findsOneWidget);
+        expect(profileSaveCalls, equals(0));
+
+        // Valid edits + Cat archetype selection save cleanly via onSaveWithProfile.
+        final catTile = find.byKey(const ValueKey<String>('pet_archetype_cat'));
+        await tester.ensureVisible(catTile);
+        await tester.tap(catTile);
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(notesField);
+        await tester.enterText(notesField, 'Half can at 7am & 6pm');
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+
+        expect(profileSaveCalls, equals(1));
+        expect(savedName, equals('Mochi'));
+        expect(savedAvatar, equals(PetAvatar.cat));
+        expect(savedSubtitle, equals('Orange Tabby'));
+        expect(savedWeight, equals(11));
+        expect(savedNotes, equals('Half can at 7am & 6pm'));
         expect(tester.takeException(), isNull);
       },
     );

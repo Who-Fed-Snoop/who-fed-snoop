@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../domain/models/pet_avatar.dart';
 import 'app_theme.dart';
 import 'comic_celebration.dart';
 import 'comic_speech_bubble.dart';
@@ -8,14 +9,17 @@ import 'snoop_art.dart';
 export 'comic_speech_bubble.dart';
 export 'snoop_mini_avatar.dart';
 
-/// Custom die-cut comic sticker illustration of Snoop — a handsome, goofy,
-/// 90 lb black labradoodle — reacting dramatically to his mealtime status.
+/// Die-cut comic sticker illustration of the household pet reacting dramatically
+/// to mealtime status (preserving all 6 classic mood stickers for Snoop/doodle).
 class SnoopMascotIllustration extends StatelessWidget {
   const SnoopMascotIllustration({
     super.key,
     required this.isFed,
     required this.mealLabel,
     this.petName = 'Snoop',
+    this.petAvatar = PetAvatar.doodle,
+    this.weightLbs,
+    this.isClassicSnoop = true,
     this.fedByName,
     this.compact = false,
     this.mood,
@@ -26,20 +30,57 @@ class SnoopMascotIllustration extends StatelessWidget {
   final bool isFed;
   final String mealLabel;
   final String petName;
+  final PetAvatar petAvatar;
+  final int? weightLbs;
+  final bool isClassicSnoop;
   final String? fedByName;
   final bool compact;
   final SnoopMood? mood;
   final String? quoteText;
   final int celebrationTick;
 
+  String _buildCollarTag() {
+    final upper = petName.toUpperCase();
+    if (weightLbs != null) return '$upper • $weightLbs LB';
+    if (isClassicSnoop) return '$upper • 90 LB';
+    return upper;
+  }
+
+  String _buildSemanticLabel(SnoopMood resolvedMood) {
+    if (isClassicSnoop && petAvatar == PetAvatar.doodle) {
+      return resolvedMood.semanticLabel;
+    }
+    if (isFed) return '$petName looking happy and full beside a clean bowl';
+    if (resolvedMood == SnoopMood.lateNightSleepy) {
+      return '$petName looking sleepy waiting for $mealLabel';
+    }
+    return '$petName looking hungry beside an empty bowl';
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.snoopPalette;
     final resolvedMood = mood ?? (isFed ? SnoopMood.fed : SnoopMood.hungry);
     final resolvedQuote = quoteText ??
-        (isFed
-            ? '"90 lbs of pure happiness! Thanks${fedByName != null ? ', $fedByName' : ''} for $mealLabel! *burp*"'
-            : '"I am wasting away to a mere 89.9 lbs! Need $mealLabel!"');
+        SnoopQuoteEngine.quoteFor(
+          isFed: isFed,
+          mood: resolvedMood,
+          mealLabel: mealLabel,
+          windowDate: '2026-11-08',
+          windowId: 'breakfast',
+          fedByName: fedByName,
+          overrideIndex: 0,
+          petAvatar: petAvatar,
+          isClassicSnoop: isClassicSnoop,
+          petName: petName,
+          weightLbs: weightLbs,
+        );
+    final assetPath = petAvatar.assetPathFor(
+      isFed: isFed,
+      snoopMoodAssetPath: resolvedMood.assetPath,
+    );
+    final semanticLabel = _buildSemanticLabel(resolvedMood);
+    final isCat = petAvatar.isCat;
 
     final leftStickerBg = isFed
         ? (palette.isDark ? const Color(0xFF4B2133) : const Color(0xFFFCE7F3))
@@ -90,9 +131,12 @@ class SnoopMascotIllustration extends StatelessWidget {
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: isFed
-                              ? palette.fedBorder.withValues(alpha: palette.isDark ? 0.25 : 0.35)
-                              : palette.hungryBorder
-                                  .withValues(alpha: palette.isDark ? 0.25 : 0.40),
+                              ? palette.fedBorder.withValues(
+                                  alpha: palette.isDark ? 0.25 : 0.35,
+                                )
+                              : palette.hungryBorder.withValues(
+                                  alpha: palette.isDark ? 0.25 : 0.40,
+                                ),
                           border: Border.all(
                             color: palette.borderColor.withValues(alpha: 0.25),
                             width: 2,
@@ -124,14 +168,14 @@ class SnoopMascotIllustration extends StatelessWidget {
                       child: FloatingComicSticker(
                         label: resolvedMood == SnoopMood.nfcBoop
                             ? '🏷️ BOOP!'
-                            : (isFed ? '✨ YUM!' : '🦴 FEED ME?'),
+                            : (isFed ? '✨ YUM!' : (isCat ? '🐟 FEED ME?' : '🦴 FEED ME?')),
                         backgroundColor: rightStickerBg,
                         textColor: rightStickerInk,
                         rotation: 0.11,
                       ),
                     ),
 
-                    // Die-cut comic sticker artwork for Snoop's current mood
+                    // Die-cut comic sticker artwork for the pet's archetype and mood
                     Positioned(
                       top: 8,
                       bottom: 24,
@@ -140,10 +184,12 @@ class SnoopMascotIllustration extends StatelessWidget {
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 220),
                         child: Image.asset(
-                          resolvedMood.assetPath,
-                          key: ValueKey<SnoopMood>(resolvedMood),
+                          assetPath,
+                          key: ValueKey<String>(
+                            '${petAvatar.id}_${resolvedMood.name}_$assetPath',
+                          ),
                           fit: BoxFit.contain,
-                          semanticLabel: resolvedMood.semanticLabel,
+                          semanticLabel: semanticLabel,
                           errorBuilder: (_, __, ___) => Center(
                             child: Icon(
                               Icons.pets,
@@ -155,7 +201,7 @@ class SnoopMascotIllustration extends StatelessWidget {
                       ),
                     ),
 
-                    // Golden dog tag pill at collar level ("SNOOP • 90 LB")
+                    // Golden collar tag pill ("SNOOP • 90 LB", "BISCUIT • 45 LB", or "MOCHI")
                     Positioned(
                       bottom: 26,
                       child: Container(
@@ -166,7 +212,10 @@ class SnoopMascotIllustration extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: palette.collarGold,
                           borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: palette.strongBorderColor, width: 2),
+                          border: Border.all(
+                            color: palette.strongBorderColor,
+                            width: 2,
+                          ),
                           boxShadow: [
                             BoxShadow(
                               color: palette.shadowColor,
@@ -176,7 +225,7 @@ class SnoopMascotIllustration extends StatelessWidget {
                           ],
                         ),
                         child: Text(
-                          '${petName.toUpperCase()} • 90 LB',
+                          _buildCollarTag(),
                           style: AppTheme.displayStyle(
                             fontSize: 10,
                             color: palette.onCollarGold,
@@ -186,7 +235,7 @@ class SnoopMascotIllustration extends StatelessWidget {
                       ),
                     ),
 
-                    // Bowl front status pill ("LICKED CLEAN" vs "0% KIBBLE")
+                    // Bowl front status pill ("LICKED CLEAN" vs "0% KIBBLE" / "EMPTY BOWL")
                     Positioned(
                       bottom: 4,
                       child: Container(
@@ -197,10 +246,13 @@ class SnoopMascotIllustration extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: isFed ? palette.fedSurface : palette.hungrySurface,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: palette.borderColor, width: 1.5),
+                          border: Border.all(
+                            color: palette.borderColor,
+                            width: 1.5,
+                          ),
                         ),
                         child: Text(
-                          isFed ? '✨ LICKED CLEAN ✨' : '🥣 0% KIBBLE',
+                          isFed ? '✨ LICKED CLEAN ✨' : (isCat ? '🥣 EMPTY BOWL' : '🥣 0% KIBBLE'),
                           style: AppTheme.displayStyle(
                             fontSize: 9.5,
                             color: palette.inkPrimary,

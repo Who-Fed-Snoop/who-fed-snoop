@@ -1,25 +1,48 @@
 import 'package:flutter/material.dart';
 
+import '../../domain/models/pet_avatar.dart';
 import 'snoop_art.dart';
 import 'snoop_palette.dart';
 
-/// Cute circular comic sticker badge of Snoop's face with a themed ring.
+/// Cute circular comic sticker badge of the household pet's face with a themed ring.
 class SnoopMiniAvatar extends StatelessWidget {
   const SnoopMiniAvatar({
     super.key,
     this.size = 40,
     this.isHappy = true,
     this.mood,
+    this.petAvatar = PetAvatar.doodle,
+    this.weightLbs,
+    this.isClassicSnoop = true,
+    this.petName,
   });
 
   final double size;
   final bool isHappy;
   final SnoopMood? mood;
+  final PetAvatar petAvatar;
+  final int? weightLbs;
+  final bool isClassicSnoop;
+  final String? petName;
+
+  String _semanticLabel(SnoopMood resolvedMood) {
+    if (isClassicSnoop && petAvatar == PetAvatar.doodle && petName == null) {
+      return resolvedMood.semanticLabel;
+    }
+    final displayName = (petName != null && petName!.trim().isNotEmpty)
+        ? petName!.trim()
+        : (isClassicSnoop && petAvatar == PetAvatar.doodle ? 'Snoop' : petAvatar.shortSpecies);
+    return isHappy ? '$displayName looking happy' : '$displayName looking hungry';
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.snoopPalette;
     final resolvedMood = mood ?? (isHappy ? SnoopMood.fed : SnoopMood.hungry);
+    final assetPath = petAvatar.assetPathFor(
+      isFed: isHappy,
+      snoopMoodAssetPath: resolvedMood.assetPath,
+    );
 
     return Container(
       width: size,
@@ -39,10 +62,10 @@ class SnoopMiniAvatar extends StatelessWidget {
       ),
       child: ClipOval(
         child: Image.asset(
-          resolvedMood.assetPath,
+          assetPath,
           fit: BoxFit.cover,
           alignment: Alignment.topCenter,
-          semanticLabel: resolvedMood.semanticLabel,
+          semanticLabel: _semanticLabel(resolvedMood),
           errorBuilder: (_, __, ___) => Center(
             child: Icon(
               Icons.pets,
